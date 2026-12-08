@@ -122,6 +122,8 @@ table.t tr.me td{background:#2a2516}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .banner{background:#2a2516;border:1px solid #6b5330;color:var(--gold);padding:10px 14px;border-radius:12px;font-size:14px;margin-bottom:14px}
 .hidden{display:none!important}
+.fence-svg{width:min(92vw,400px);height:auto;display:block;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.qd .fence-svg{width:min(42vw,260px)}
 .qd{border-top:1px solid var(--line);padding:10px 0}
 .qd summary{cursor:pointer;font-size:16px;padding:4px 0}
 .qd summary b{color:var(--gold);font-size:18px}
@@ -140,6 +142,7 @@ table.t tr.me td{background:#2a2516}
   <div class="brand"><div class="dot">✦</div><div>東立數理競技場<small>THINKING ARENA</small></div></div>
   <span id="modeBadge" class="mode-badge"></span>
 </header>
+<div id="verBar" class="banner hidden" style="position:sticky;top:0;z-index:20;margin:0;border-radius:0;text-align:center"></div>
 <main class="wrap" id="app"></main>
 <footer class="foot">本服務中部分遊戲玩法參考 Netflix 影集《魔鬼的計謀》，由東立文理補習班製作，為非官方、供課堂教學使用。<br>《魔鬼的計謀》及相關內容的權利歸各權利人所有，我們尊重原作的權利。</footer>
 
@@ -158,6 +161,7 @@ const FIREBASE_CONFIG = {
   appId: "1:162524103301:web:79ccd10e7f8083dd3f5fec"
 };
 
+const APP_VERSION = '2026.12.08-3'; // 每次更新網站都要改，用來偵測老師與學生的網頁版本不一致
 const MAX_PLAYERS = 20;
 const PENALTY_MS = 10000;          // 答錯罰 10 秒
 const POKER_PICK_MS = 60000;       // 記憶撲克：選牌時間
@@ -167,6 +171,7 @@ const COUNTDOWN_MS = 3000;         // 開始前倒數
 const GAMES = {
   rect: { name:'數長方形', desc:'數出數字總和等於目標的長方形', timed:true },
   cube: { name:'數方塊', desc:'立體圖、三視圖、塗色方塊', timed:true },
+  fence:{ name:'圍籬笆', desc:'用數字推理，連出一圈籬笆', timed:true },
   poker:{ name:'記憶撲克', desc:'記住 16 張牌，組出最大牌型', timed:false },
 };
 const DIFF_NAME = { easy:'簡單', normal:'普通', hard:'困難' };
@@ -387,8 +392,166 @@ function cubeHTML(q){
   const n=q.h.length, list=[]; for(let x=0;x<n;x++)for(let y=0;y<n;y++)for(let z=0;z<q.h[x][y];z++) list.push([x,y,z]);
   return `<div class="qarea">${isoSVG(list,{nx:n,ny:n,nz:Math.max(1,...q.h.flat()),floor:true},WOOD)}</div><p class="muted" style="text-align:center;margin:0 0 12px;font-size:14px">共有幾個方塊？看不到的地方也一路堆到底，沒有中空。</p>`;
 }
-const QGEN={ rect:genRect, cube:genCube };
-const QHTML={ rect:rectHTML, cube:cubeHTML };
+/* ---------------- 圍籬笆（Slitherlink） ---------------- */
+// 邊編號：水平邊 h(r,c) r=0..n, c=0..n-1；垂直邊 v(r,c) r=0..n-1, c=0..n
+const fenceGeoCache={};
+function fenceGeo(n){
+  if(fenceGeoCache[n]) return fenceGeoCache[n];
+  const HN=(n+1)*n, E=HN+n*(n+1), V=(n+1)*(n+1);
+  const hId=(r,c)=>r*n+c, vId=(r,c)=>HN+r*(n+1)+c, pt=(r,c)=>r*(n+1)+c;
+  const edgeV=[], vertE=[...Array(V)].map(()=>[]), cellE=[], edgeXY=[];
+  for(let r=0;r<=n;r++)for(let c=0;c<n;c++){ const e=hId(r,c); edgeV[e]=[pt(r,c),pt(r,c+1)]; edgeXY[e]=[c,r,c+1,r]; }
+  for(let r=0;r<n;r++)for(let c=0;c<=n;c++){ const e=vId(r,c); edgeV[e]=[pt(r,c),pt(r+1,c)]; edgeXY[e]=[c,r,c,r+1]; }
+  edgeV.forEach((vs,e)=>vs.forEach(v=>vertE[v].push(e)));
+  for(let r=0;r<n;r++)for(let c=0;c<n;c++) cellE.push([hId(r,c),hId(r+1,c),vId(r,c),vId(r,c+1)]);
+  return fenceGeoCache[n]={n,HN,E,V,hId,vId,pt,edgeV,vertE,cellE,edgeXY};
+}
+// 區域需連通、沒有洞、沒有只靠角相接的地方，邊界才會是一圈簡單封閉線
+function fenceRegionOK(inR,n){
+  const at=(r,c)=>r>=0&&c>=0&&r<n&&c<n&&inR[r*n+c];
+  for(let r=1;r<n;r++)for(let c=1;c<n;c++){ const a=at(r-1,c-1),b=at(r-1,c),d=at(r,c-1),e=at(r,c); if(a===e&&b===d&&a!==b) return false; }
+  const seen=new Array(n*n).fill(false), q=[];
+  for(let r=0;r<n;r++)for(let c=0;c<n;c++) if(!inR[r*n+c]&&(r===0||c===0||r===n-1||c===n-1)){ seen[r*n+c]=true; q.push(r*n+c); }
+  while(q.length){ const x=q.pop(), r=Math.floor(x/n), c=x%n; for(const [a,b] of [[r-1,c],[r+1,c],[r,c-1],[r,c+1]]) if(a>=0&&b>=0&&a<n&&b<n&&!inR[a*n+b]&&!seen[a*n+b]){ seen[a*n+b]=true; q.push(a*n+b); } }
+  for(let i=0;i<n*n;i++) if(!inR[i]&&!seen[i]) return false;
+  return true;
+}
+function fenceRegion(rng,n){
+  for(let t=0;t<300;t++){
+    const inR=new Array(n*n).fill(false); inR[ri(rng,0,n*n-1)]=true; let size=1;
+    const target=Math.floor(n*n*(0.42+0.18*rng()));
+    for(let guard=0;size<target&&guard<3000;guard++){
+      const cells=[]; for(let i=0;i<n*n;i++) if(inR[i]) cells.push(i);
+      const a=cells[Math.floor(rng()*cells.length)], r=Math.floor(a/n), c=a%n;
+      const nb=[[r-1,c],[r+1,c],[r,c-1],[r,c+1]].filter(([x,y])=>x>=0&&y>=0&&x<n&&y<n&&!inR[x*n+y]);
+      if(!nb.length) continue;
+      const [x,y]=nb[Math.floor(rng()*nb.length)];
+      inR[x*n+y]=true; if(fenceRegionOK(inR,n)) size++; else inR[x*n+y]=false;
+    }
+    if(size>=target*0.8&&fenceRegionOK(inR,n)) return inR;
+  }
+  return null;
+}
+// 解題器：回傳解的個數（0、1，或 2 代表「不唯一或算太久」）
+function fenceSolve(g,clues,limit){
+  let nodes=0, count=0;
+  const cellOK=(st)=>{ for(let i=0;i<g.n*g.n;i++){ const k=clues[i]; if(k<0) continue; let on=0; for(const e of g.cellE[i]) if(st[e]===1) on++; if(on!==k) return false; } return true; };
+  // 檢查已畫的線：若已形成一個封閉圈，它必須是唯一的線段，其餘全部不畫
+  const loopState=(st)=>{
+    const par=new Int32Array(g.V).map((_,i)=>i), find=x=>{ while(par[x]!==x){ par[x]=par[par[x]]; x=par[x]; } return x; };
+    const deg=new Int8Array(g.V); let anyOn=false;
+    for(let e=0;e<g.E;e++) if(st[e]===1){ anyOn=true; const [a,b]=g.edgeV[e]; deg[a]++; deg[b]++; par[find(a)]=find(b); }
+    if(!anyOn) return 'open';
+    const comps=new Map();
+    for(let v=0;v<g.V;v++) if(deg[v]>0){ const r=find(v); const o=comps.get(r)||{open:false}; if(deg[v]===1) o.open=true; comps.set(r,o); }
+    let closed=0; for(const o of comps.values()) if(!o.open) closed++;
+    if(closed===0) return 'open';
+    if(comps.size>1) return 'bad';
+    return 'closed';
+  };
+  const prop=(st)=>{
+    let ch=true;
+    while(ch){
+      ch=false;
+      for(let i=0;i<g.n*g.n;i++){ const k=clues[i]; if(k<0) continue; let on=0,un=0; for(const e of g.cellE[i]){ if(st[e]===1) on++; else if(st[e]===-1) un++; }
+        if(on>k||on+un<k) return false;
+        if(un){ if(on===k){ for(const e of g.cellE[i]) if(st[e]===-1){ st[e]=0; ch=true; } } else if(on+un===k){ for(const e of g.cellE[i]) if(st[e]===-1){ st[e]=1; ch=true; } } } }
+      for(let v=0;v<g.V;v++){ let on=0,un=0,ue=-1; for(const e of g.vertE[v]){ if(st[e]===1) on++; else if(st[e]===-1){ un++; ue=e; } }
+        if(on>2||(on===1&&un===0)) return false;
+        if(un){ if(on===2){ for(const e of g.vertE[v]) if(st[e]===-1){ st[e]=0; ch=true; } } else if(on===1&&un===1){ st[ue]=1; ch=true; } else if(on===0&&un===1){ st[ue]=0; ch=true; } } }
+      const L=loopState(st);
+      if(L==='bad') return false;
+      if(L==='closed'){ for(let e=0;e<g.E;e++) if(st[e]===-1){ st[e]=0; ch=true; } if(!ch) return cellOK(st); }
+    }
+    return true;
+  };
+  const rec=(st)=>{
+    if(count>=2||nodes>limit) return;
+    nodes++;
+    if(!prop(st)) return;
+    const deg=new Int8Array(g.V); for(let e=0;e<g.E;e++) if(st[e]===1){ deg[g.edgeV[e][0]]++; deg[g.edgeV[e][1]]++; }
+    let pick=-1;
+    for(let e=0;e<g.E;e++) if(st[e]===-1){ if(deg[g.edgeV[e][0]]===1||deg[g.edgeV[e][1]]===1){ pick=e; break; } if(pick<0) pick=e; }
+    if(pick<0){ if(loopState(st)==='closed'&&cellOK(st)) count++; return; }
+    const a=st.slice(); a[pick]=1; rec(a);
+    const b=st.slice(); b[pick]=0; rec(b);
+  };
+  rec(new Int8Array(g.E).fill(-1));
+  return nodes>limit?2:count;
+}
+const fenceCache=new Map();
+function genFence(seed,i,diff){
+  const key=seed+'|'+i+'|'+diff; if(fenceCache.has(key)) return fenceCache.get(key);
+  const rng=seedRng(seed,3000+i), n={easy:4,normal:5,hard:6}[diff]||5, g=fenceGeo(n);
+  const keepMin={easy:.6,normal:.4,hard:0}[diff]??.4, LIMIT=6000;
+  let q=null;
+  for(let t=0;t<20&&!q;t++){
+    const inR=fenceRegion(rng,n); if(!inR) continue;
+    const at=(r,c)=>r>=0&&c>=0&&r<n&&c<n&&inR[r*n+c];
+    const on=new Int8Array(g.E);
+    for(let r=0;r<=n;r++)for(let c=0;c<n;c++) if(at(r-1,c)!==at(r,c)) on[g.hId(r,c)]=1;
+    for(let r=0;r<n;r++)for(let c=0;c<=n;c++) if(at(r,c-1)!==at(r,c)) on[g.vId(r,c)]=1;
+    const clues=g.cellE.map(es=>es.reduce((s,e)=>s+on[e],0));
+    if(fenceSolve(g,clues,LIMIT)!==1) continue;
+    const order=[...Array(n*n).keys()].sort(()=>rng()-.5);
+    let kept=n*n; const minKeep=Math.ceil(n*n*keepMin);
+    for(const cell of order){
+      if(kept<=minKeep) break;
+      const save=clues[cell]; clues[cell]=-1;
+      if(fenceSolve(g,clues,LIMIT)!==1) clues[cell]=save; else kept--;
+    }
+    const sol=[]; on.forEach((v,e)=>{ if(v) sol.push(e); });
+    q={type:'fence',n,clues,sol,answer:sol.length};
+  }
+  fenceCache.set(key,q);
+  return q;
+}
+// st：0 空白、1 畫線、2 打叉；showSol：顯示答案圈
+function fenceSVG(q,st,interactive){
+  const n=q.n, g=fenceGeo(n), u=56, pad=16, W=n*u+pad*2;
+  const X=c=>pad+c*u;
+  let s='';
+  for(let r=0;r<n;r++)for(let c=0;c<n;c++){ const k=q.clues[r*n+c]; if(k>=0) s+=`<text x="${X(c)+u/2}" y="${X(r)+u/2+11}" text-anchor="middle" font-size="30" font-weight="800" font-family="Georgia,serif" fill="#1b1b1b">${k}</text>`; }
+  for(let e=0;e<g.E;e++){
+    const [c1,r1,c2,r2]=g.edgeXY[e], x1=X(c1),y1=X(r1),x2=X(c2),y2=X(r2), v=st?st[e]:0;
+    if(v===1) s+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#c0392b" stroke-width="7" stroke-linecap="round"/>`;
+    else if(v===2){ const mx=(x1+x2)/2,my=(y1+y2)/2; s+=`<path d="M${mx-6} ${my-6}L${mx+6} ${my+6}M${mx+6} ${my-6}L${mx-6} ${my+6}" stroke="#7a8599" stroke-width="2.5"/>`; }
+    if(interactive) s+=`<line data-e="${e}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="transparent" stroke-width="${u*0.55}" style="cursor:pointer"/>`;
+  }
+  for(let r=0;r<=n;r++)for(let c=0;c<=n;c++) s+=`<circle cx="${X(c)}" cy="${X(r)}" r="4" fill="#1b1b1b" pointer-events="none"/>`;
+  return `<svg class="fence-svg" viewBox="0 0 ${W} ${W}" xmlns="http://www.w3.org/2000/svg"><rect x="0" y="0" width="${W}" height="${W}" rx="10" fill="#f7f3ea"/>${s}</svg>`;
+}
+function fenceHTML(q){ // 老師面板：題目＋答案圈
+  const g=fenceGeo(q.n), st=new Int8Array(g.E); q.sol.forEach(e=>st[e]=1);
+  return `<div class="qarea" style="gap:16px">${fenceSVG(q,null,false)}${fenceSVG(q,st,false)}</div><p class="muted" style="text-align:center;margin:0 0 12px;font-size:14px">左：題目　右：答案</p>`;
+}
+
+/* ---------------- 作答區（數字輸入或圍籬笆畫線） ---------------- */
+function answerUI(game,q){
+  if(game==='fence') return `<div class="qarea"><div id="fenceBox"></div></div>
+    <p class="muted" style="text-align:center;margin:0 0 12px;font-size:14px">點兩點之間畫線，再點一次標 ✕，第三次清除。<br>連成<b>一圈</b>封閉的籬笆；數字＝該格四周有幾條線。</p>
+    <div class="ansrow"><button class="btn" id="fclr">清除</button><button class="btn pri" id="sb" style="flex:1">送出</button></div>
+    <div class="feedback" id="fb"></div>`;
+  return `${QHTML[game](q)}<div class="ansrow"><input class="t" id="ans" type="number" inputmode="numeric" placeholder="答案" autocomplete="off"><button class="btn pri" id="sb">送出</button></div>
+    <div class="feedback" id="fb"></div>`;
+}
+// onSubmit(正確與否) 由呼叫端處理計分；答錯時保留學生畫好的線
+function bindAnswer(game,q,onSubmit){
+  if(game==='fence'){
+    const g=fenceGeo(q.n), st=new Int8Array(g.E), box=$('#fenceBox');
+    const render=()=>{ box.innerHTML=fenceSVG(q,st,true); };
+    render();
+    box.onclick=e=>{ const t=e.target.closest('[data-e]'); if(!t) return; const k=+t.dataset.e; st[k]=(st[k]+1)%3; render(); };
+    $('#fclr').onclick=()=>{ st.fill(0); render(); };
+    $('#sb').onclick=()=>{ const on=[]; st.forEach((v,i)=>{ if(v===1) on.push(i); }); if(!on.length) return; onSubmit(on.join(',')===q.sol.join(',')); };
+    return;
+  }
+  const inp=$('#ans'); inp.focus();
+  const go=()=>{ const v=inp.value.trim(); if(v==='') return; const ok=+v===q.answer; if(!ok){ inp.value=''; inp.focus(); } onSubmit(ok); };
+  $('#sb').onclick=go; inp.onkeydown=e=>{ if(e.key==='Enter') go(); };
+}
+const QGEN={ rect:genRect, cube:genCube, fence:(seed,i,diff)=>genFence(seed,i,diff) };
+const QHTML={ rect:rectHTML, cube:cubeHTML, fence:fenceHTML };
 
 /* ---------------- 記憶撲克 ---------------- */
 const RANKS={11:'J',12:'Q',13:'K',14:'A'};
@@ -420,6 +583,7 @@ function evalHand(cards){
   return {cat,tb,name:HAND_NAMES[cat]};
 }
 function cmpHand(a,b){ if(a.cat!==b.cat) return b.cat-a.cat; for(let i=0;i<Math.max(a.tb.length,b.tb.length);i++){ const d=(b.tb[i]||0)-(a.tb[i]||0); if(d) return d; } return 0; }
+const resFive=(deal,x,big)=>x.five&&x.five.length===5?`<div class="five ${big?'big':''}">${cardHTML(x.five[0],'hl')}${cardHTML(x.five[1],'hl')}<span class="plus">＋</span>${x.five.slice(2).map(c=>cardHTML(c)).join('')}</div>`:fiveHTML(deal,x.a,x.b,big);
 const fiveHTML=(deal,a,b,big)=>`<div class="five ${big?'big':''}">${cardHTML(deal.board[a],'hl')}${cardHTML(deal.board[b],'hl')}<span class="plus">＋</span>${deal.comm.map(c=>cardHTML(c)).join('')}</div>`;
 const cardHTML=(c,extra='',pos='')=>`<div class="pc ${c.s===1||c.s===2?'red':''} ${extra}">${pos?`<span class="pos">${pos}</span>`:''}<span>${RANKS[c.r]||c.r}</span><span class="s">${SUITS[c.s]}</span></div>`;
 const POS='ABCDEFGHIJKLMNOP';
@@ -430,7 +594,8 @@ function pokerScore(room){
   const entries=players.filter(p=>picks[p.id]).map(p=>{ const k=picks[p.id]; const hand=evalHand([deal.board[k.a],deal.board[k.b],...deal.comm]); return {id:p.id,at:k.at,a:k.a,b:k.b,hand}; });
   entries.sort((x,y)=>cmpHand(x.hand,y.hand)||x.at-y.at);
   const M=entries.length, res={};
-  entries.forEach((e,i)=>{ res[e.id]={rank:i+1,pts:M-i,cat:e.hand.cat,name:e.hand.name,a:e.a,b:e.b}; });
+  // 把五張組合一起存下來，學生畫面直接顯示老師算的結果，不各自重算
+  entries.forEach((e,i)=>{ res[e.id]={rank:i+1,pts:M-i,cat:e.hand.cat,name:e.hand.name,a:e.a,b:e.b,five:[deal.board[e.a],deal.board[e.b],...deal.comm]}; });
   return res;
 }
 
@@ -454,6 +619,7 @@ function cleanup(){ cleanups.forEach(f=>{ try{f();}catch{} }); cleanups=[]; }
 function every(ms,fn){ const t=setInterval(fn,ms); cleanups.push(()=>clearInterval(t)); }
 function route(){
   cleanup();
+  const vb=$('#verBar'); if(vb) vb.classList.add('hidden');
   const [,page,code]=(location.hash.slice(1)||'/').split('/');
   if(page==='host'&&code) return hostView(code.toUpperCase());
   if(page==='play'&&code) return playView(code.toUpperCase());
@@ -501,7 +667,7 @@ function homeView(prefill){
         $('#mk').disabled=true;
         let code; for(let i=0;i<8;i++){ code=newCode(); if(!(await DB.get(`rooms/${code}/createdAt`))) break; }
         const hostKey=rid(16); localStorage.setItem('tlarena_host_'+code,hostKey);
-        await DB.update({[`rooms/${code}`]:{ createdAt:now(), hostKey, game:'rect', settings:DEFAULT_SETTINGS, status:'lobby', seed:Math.floor(Math.random()*1e9) }});
+        await DB.update({[`rooms/${code}`]:{ createdAt:now(), ver:APP_VERSION, hostKey, game:'rect', settings:DEFAULT_SETTINGS, status:'lobby', seed:Math.floor(Math.random()*1e9) }});
         location.hash=`#/host/${code}`;
       };
       $('#hg').onclick=()=>{ const c=$('#hc').value.trim().toUpperCase(); if(c.length===5) location.hash=`#/host/${c}`; };
@@ -535,6 +701,11 @@ function rulesHTML(game,s){
     ${['mix','paint'].includes(s.ctype||'mix')?'<li><b>塗色方塊</b>：長方體外表塗色後，數出恰好幾面被塗到的小正方體有幾個。</li>':''}
     <li>共 ${s.count} 題，答錯<b>罰 10 秒</b>，可以重答，答對才進下一題。</li>
     <li>先比答對題數，再比總用時（含罰秒）。${s.limit?`時間上限 ${s.limit} 分鐘。`:''}</li></ul>`;
+  if(game==='fence') return `<ul class="rules">
+    <li>點兩點之間畫線，把線連成<b>一整圈</b>封閉的籬笆（不能分岔、不能交叉、只有一圈）。</li>
+    <li>格子裡的數字＝這一格四周被畫了幾條線；沒有數字的格子不限。</li>
+    <li>每題只有唯一答案。共 ${s.count} 題，送出答錯<b>罰 10 秒</b>，可繼續修改。</li>
+    <li>先比答對題數，再比總用時（含罰秒）。${s.limit?`時間上限 ${s.limit} 分鐘。`:''}</li></ul>`;
   return `<ul class="rules">
     <li>16 張牌會公開 <b>${s.memo} 秒</b>，請記住它們的位置。</li>
     <li>牌蓋起來後，公開 3 張<b>公共牌</b>。在 60 秒內從 16 個位置中選 <b>2 張</b>，和公共牌組成 5 張牌的牌型。</li>
@@ -552,6 +723,7 @@ function hostView(code){
   every(500,()=>{ if(room){ if(isHost&&room.hostKey===isHost) hostTick(code,room); render(false); } });
 
   function render(full){
+    checkVersion(room);
     if(!room||!room.createdAt){ app.innerHTML=`<div class="card center-card"><h2>找不到房間 ${esc(code)}</h2><a class="btn" href="#/">回首頁</a></div>`; return; }
     const control=!!isHost&&room.hostKey===isHost;
     const key=[room.status,room.game,room.poker?.round,room.poker?.phase].join('|');
@@ -588,7 +760,10 @@ function hostView(code){
       try{ if(window.QRCode) new QRCode($('#qr'),{text:link,width:132,height:132,correctLevel:QRCode.CorrectLevel.M}); }catch{}
       if(!control) return;
       app.querySelectorAll('[data-kick]').forEach(b=>b.onclick=()=>DB.update({[`rooms/${code}/players/${b.dataset.kick}`]:null}));
-      app.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>DB.update({[`rooms/${code}/game`]:b.dataset.g}));
+      app.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{ const g=b.dataset.g, c=room.settings.count, upd={[`rooms/${code}/game`]:g};
+        if(g==='fence'&&room.game!=='fence') upd[`rooms/${code}/settings/count`]=2;
+        if(g!=='fence'&&room.game==='fence'&&c<3) upd[`rooms/${code}/settings/count`]=5;
+        DB.update(upd); });
       app.querySelectorAll('select[data-s]').forEach(el=>el.onchange=()=>{ const v=el.value; DB.update({[`rooms/${code}/settings/${el.dataset.s}`]:isNaN(+v)?v:+v}); el.blur(); });
       $('#start').onclick=()=>startGame(code,room);
       return;
@@ -617,7 +792,7 @@ function hostView(code){
     const s=room.settings, ended=room.status==='ended', review=ended&&room.game==='rect';
     const qs=[...Array(s.count)].map((_,i)=>QGEN[room.game](room.seed,i,s.diff,s.ctype||'mix'));
     el.innerHTML=`<h3>題目與答案${review?'（點開題目，可逐一框出長方形）':''}</h3>${ended?'':'<p class="muted" style="margin:-4px 0 8px;font-size:13px">只在老師畫面顯示；按「投影模式」時會隱藏。</p>'}`
-      +qs.map((q,i)=>`<details class="qd" data-i="${i}"><summary>第 ${i+1} 題　答案：<b>${q.answer}</b>${q.type==='views'?`（${q.ask==='max'?'最多':'最少'}）`:''}</summary><div class="qbody">${QHTML[room.game](q)}
+      +qs.map((q,i)=>`<details class="qd" data-i="${i}"><summary>第 ${i+1} 題　${q.type==='fence'?'<b>點開看答案圈</b>':`答案：<b>${q.answer}</b>`}${q.type==='views'?`（${q.ask==='max'?'最多':'最少'}）`:''}</summary><div class="qbody">${QHTML[room.game](q)}
         ${review?`<div class="toolbar" style="justify-content:center"><button class="btn small" data-prev>上一個</button><span class="rv" style="min-width:150px;text-align:center">點「下一個」開始</span><button class="btn small" data-next>下一個</button></div>`:''}</div></details>`).join('');
     if(!review) return;
     el.querySelectorAll('details.qd').forEach(d=>{
@@ -670,7 +845,7 @@ function hostView(code){
         <div class="cards" style="max-width:300px">${deal.board.map((c,i)=>cardHTML(c,'',POS[i])).join('')}</div>
         <p class="muted" style="text-align:center;font-size:13px" id="autoN"></p></div>
         <div class="card grow"><table class="t"><tr><th>名次</th><th>姓名</th><th>五張組合（金框＝自選）</th><th>牌型</th><th>本局</th><th>累計</th></tr>
-        ${rows.map(p=>`<tr><td class="rk">${p.r?p.r.rank:'–'}</td><td>${esc(p.name)}</td><td>${p.r?fiveHTML(deal,p.r.a,p.r.b):'<span class="muted">未送出</span>'}</td><td>${p.r?p.r.name:''}</td><td>+${p.r?p.r.pts:0}</td><td>${p.pts||0}</td></tr>`).join('')}</table></div></div>`;
+        ${rows.map(p=>`<tr><td class="rk">${p.r?p.r.rank:'–'}</td><td>${esc(p.name)}</td><td>${p.r?resFive(deal,p.r):'<span class="muted">未送出</span>'}</td><td>${p.r?p.r.name:''}</td><td>+${p.r?p.r.pts:0}</td><td>${p.pts||0}</td></tr>`).join('')}</table></div></div>`;
       if($('#nextR')) $('#nextR').onclick=()=>pokerNext(code,room);
     }
     livePokerHost();
@@ -687,7 +862,7 @@ function settingsHTML(game,s,control){
   const sel=(k,label,opts)=>`<div><label class="f" style="margin-top:0">${label}</label><select data-s="${k}" ${control?'':'disabled'}>${opts.map(([v,t])=>`<option value="${v}" ${String(s[k])===String(v)?'selected':''}>${t}</option>`).join('')}</select></div>`;
   if(game==='poker') return sel('rounds','局數',[[3,'3 局'],[5,'5 局'],[7,'7 局'],[10,'10 局']])+sel('memo','記憶時間',[[10,'10 秒'],[15,'15 秒'],[20,'20 秒']]);
   return (game==='cube'?sel('ctype','題型',[['mix','綜合（輪流出）'],['count','數方塊'],['views','三視圖最多／最少'],['paint','塗色方塊']]):'')
-    +sel('count','題數',[3,4,5,6,7,8,9,10].map(n=>[n,n+' 題']))
+    +sel('count','題數',(game==='fence'?[1,2,3,4,5]:[3,4,5,6,7,8,9,10]).map(n=>[n,n+' 題']))
     +sel('diff','難度',[['easy','簡單'],['normal','普通'],['hard','困難']])
     +sel('limit','時間上限',[[3,'3 分鐘'],[5,'5 分鐘'],[10,'10 分鐘'],[15,'15 分鐘'],[20,'20 分鐘'],[0,'不限']]);
 }
@@ -705,11 +880,21 @@ function pokerTotalTable(room,me){
   return `<table class="t"><tr><th>名次</th><th>姓名</th><th>總分</th></tr>${rows.map((p,i)=>{ if((p.pts||0)!==prev){ rank=i+1; prev=p.pts||0; } return `<tr class="${p.id===me?'me':''}"><td class="rk">${rank}</td><td>${esc(p.name)}</td><td>${p.pts||0}</td></tr>`; }).join('')}</table>`;
 }
 
+/* ---------------- 版本檢查 ---------------- */
+function checkVersion(room){
+  const bar=$('#verBar'); if(!bar) return;
+  const v=room&&room.ver;
+  if(!v||v===APP_VERSION){ bar.classList.add('hidden'); return; }
+  bar.classList.remove('hidden');
+  bar.innerHTML=v>APP_VERSION?`網站已更新，你的頁面是舊版。<button class="btn small pri" onclick="location.reload()">重新整理</button>`
+    :`老師的頁面是舊版網站，結果可能不一致。請老師重新整理頁面後再開始。`;
+}
 /* ---------------- 主持邏輯（只在老師的裝置執行） ---------------- */
 async function startGame(code,room){
   const t=now(), upd={};
   const seed=Math.floor(Math.random()*1e9);
   upd[`rooms/${code}/seed`]=seed;
+  upd[`rooms/${code}/ver`]=APP_VERSION;
   upd[`rooms/${code}/status`]='playing';
   upd[`rooms/${code}/startAt`]=t+COUNTDOWN_MS;
   upd[`rooms/${code}/endedAt`]=null;
@@ -782,7 +967,9 @@ function practiceView(){
       <div style="margin-top:14px">${rulesHTML(cfg.game,{...cfg,limit:0})}</div>
       ${b?`<p style="text-align:center;margin:6px 0 0">🏆 這個設定的最佳紀錄：<b style="color:var(--gold)">${cfg.game==='poker'?`${b.hit}/${b.rounds} 局組出最大牌型`:fmt1(b.ms)}</b></p>`:''}
       <button class="btn pri block" id="go">開始練習</button></div>`;
-    app.querySelectorAll('[data-g]').forEach(el=>el.onclick=()=>{ cfg.game=el.dataset.g; save(); setup(); });
+    app.querySelectorAll('[data-g]').forEach(el=>el.onclick=()=>{ const prevG=cfg.game; cfg.game=el.dataset.g;
+      if(cfg.game==='fence'&&prevG!=='fence') cfg.count=2; else if(prevG==='fence'&&cfg.game!=='fence') cfg.count=5;
+      save(); setup(); });
     app.querySelectorAll('select[data-s]').forEach(el=>el.onchange=()=>{ const v=el.value; cfg[el.dataset.s]=isNaN(+v)?v:+v; save(); setup(); });
     $('#go').onclick=()=>{ cfg.seed=Math.floor(Math.random()*1e9); cfg.game==='poker'?pokerRun():timedRun(); };
   }
@@ -792,7 +979,7 @@ function practiceView(){
     const sel=sel2;
     if(cfg.game==='poker') return sel('rounds','局數',[[3,'3 局'],[5,'5 局'],[10,'10 局']])+sel('memo','記憶時間',[[10,'10 秒'],[15,'15 秒'],[20,'20 秒']])+botSel();
     return (cfg.game==='cube'?sel('ctype','題型',[['mix','綜合（輪流出）'],['count','數方塊'],['views','三視圖最多／最少'],['paint','塗色方塊']]):'')
-      +sel('count','題數',[3,5,8,10].map(n=>[n,n+' 題']))+sel('diff','難度',[['easy','簡單'],['normal','普通'],['hard','困難']])+botSel();
+      +sel('count','題數',(cfg.game==='fence'?[1,2,3,4,5]:[3,5,8,10]).map(n=>[n,n+' 題']))+sel('diff','難度',[['easy','簡單'],['normal','普通'],['hard','困難']])+botSel();
   }
   function countdown(then){
     const end=Date.now()+COUNTDOWN_MS;
@@ -803,7 +990,7 @@ function practiceView(){
     let qi=0, wrong=0, start=0;
     // 機器人：依遊戲與難度估計每題用時，再依強度調整；可能答錯被罰秒
     const bot=cfg.bot!=='none'?BOT[cfg.bot]:null, botCum=[];
-    if(bot){ const base={rect:{easy:25,normal:45,hard:70},cube:{easy:18,normal:35,hard:55}}[cfg.game][cfg.diff]*1000, br=seedRng(cfg.seed,777); let c=0;
+    if(bot){ const base={rect:{easy:25,normal:45,hard:70},cube:{easy:18,normal:35,hard:55},fence:{easy:50,normal:110,hard:200}}[cfg.game][cfg.diff]*1000, br=seedRng(cfg.seed,777); let c=0;
       for(let i=0;i<cfg.count;i++){ c+=base*bot.f*(0.7+0.6*br()); if(br()<bot.w) c+=PENALTY_MS; botCum.push(c); } }
     const botText=()=>{ if(!bot||!start) return ''; const el=Date.now()-start, k=botCum.filter(t=>t<=el).length; return k>=cfg.count?`🤖 ${bot.name}：已完成（${fmt1(botCum[cfg.count-1])}）`:`🤖 ${bot.name}：第 ${k+1} / ${cfg.count} 題`; };
     countdown(()=>{ start=Date.now(); ask(); });
@@ -816,16 +1003,12 @@ function practiceView(){
         ${bot?`<div class="botline" id="botl" style="margin:-6px 0 10px">${botText()}</div>`:''}
         <div class="qhead"><b style="font-size:18px">第 ${qi+1} 題</b><span class="qnum">共 ${cfg.count} 題</span></div>
         <div class="bar" style="margin-bottom:14px"><i style="width:${qi/cfg.count*100}%"></i></div>
-        ${QHTML[cfg.game](q)}
-        <div class="ansrow"><input class="t" id="ans" type="number" inputmode="numeric" placeholder="答案" autocomplete="off"><button class="btn pri" id="sb">送出</button></div>
-        <div class="feedback" id="fb"></div></div>`;
-      const inp=$('#ans'); inp.focus();
+        ${answerUI(cfg.game,q)}</div>`;
       $('#quit').onclick=()=>setup();
       let fbT=null;
-      const submit=()=>{ const v=inp.value.trim(); if(v==='') return; const fb=$('#fb'); clearTimeout(fbT);
-        if(+v===q.answer){ fb.className='feedback ok'; fb.textContent='答對！'; $('#sb').disabled=true; qi++; setTimeout(ask,450); }
-        else{ wrong++; fb.className='feedback bad'; fb.textContent=`答錯了！+10 秒`; inp.value=''; inp.focus(); fbT=setTimeout(()=>{ fb.textContent=''; },1800); const pn=app.querySelector('.pen'); if(pn) pn.textContent=`（含罰 ${wrong*10} 秒）`; } };
-      $('#sb').onclick=submit; inp.onkeydown=e=>{ if(e.key==='Enter') submit(); };
+      bindAnswer(cfg.game,q,(ok)=>{ const fb=$('#fb'); clearTimeout(fbT);
+        if(ok){ fb.className='feedback ok'; fb.textContent='答對！'; $('#sb').disabled=true; qi++; setTimeout(ask,450); }
+        else{ wrong++; fb.className='feedback bad'; fb.textContent=`答錯了！+10 秒`; fbT=setTimeout(()=>{ fb.textContent=''; },1800); const pn=app.querySelector('.pen'); if(pn) pn.textContent=`（含罰 ${wrong*10} 秒）`; } });
     }
     function finish(){
       clearT();
@@ -916,6 +1099,7 @@ function playView(code){
   every(250,()=>room&&render(false));
 
   function render(full){
+    checkVersion(room);
     if(!room||!room.createdAt){ app.innerHTML=`<div class="card center-card"><h2>找不到房間</h2><a class="btn" href="#/">回首頁</a></div>`; return; }
     const p=room.players&&room.players[me];
     if(!p){ app.innerHTML=`<div class="card center-card"><h2>你不在這個房間</h2><p class="muted">可能已被老師移出，或尚未加入。</p><a class="btn pri" href="#/join/${code}">重新加入</a></div>`; lastKey='out'; return; }
@@ -963,25 +1147,20 @@ function playView(code){
       <div class="statline"><div><span class="timer" id="tm"></span> <span class="pen" id="pn"></span></div><span class="count">已完成 <b id="doneN"></b> 人</span></div>
       <div class="qhead"><b style="font-size:18px">第 ${qi+1} 題</b><span class="qnum">共 ${s.count} 題</span></div>
       <div class="bar" style="margin-bottom:14px"><i style="width:${qi/s.count*100}%"></i></div>
-      ${QHTML[room.game](q)}
-      <div class="ansrow"><input class="t" id="ans" type="number" inputmode="numeric" placeholder="答案" autocomplete="off"><button class="btn pri" id="sb">送出</button></div>
-      <div class="feedback" id="fb"></div></div>`;
-    const inp=$('#ans'); inp.focus();
-    const submit=async()=>{
-      const v=inp.value.trim(); if(v==='') return;
+      ${answerUI(room.game,q)}</div>`;
+    bindAnswer(room.game,q,async(ok)=>{
       const fb=$('#fb'); clearTimeout(fbTimer);
-      if(+v===q.answer){
+      if(ok){
         const t2=now(), upd={[`rooms/${code}/players/${me}/solved`]:qi+1,[`rooms/${code}/players/${me}/lastAt`]:t2};
         if(qi+1>=s.count) upd[`rooms/${code}/players/${me}/finishAt`]=t2;
         $('#sb').disabled=true; fb.className='feedback ok'; fb.textContent='答對！';
         await DB.update(upd);
       }else{
-        fb.className='feedback bad'; fb.textContent='答錯了！+10 秒'; inp.value=''; inp.focus();
+        fb.className='feedback bad'; fb.textContent='答錯了！+10 秒';
         fbTimer=setTimeout(()=>{ fb.textContent=''; },1800);
         await DB.update({[`rooms/${code}/players/${me}/wrong`]:(room.players[me].wrong||0)+1});
       }
-    };
-    $('#sb').onclick=submit; inp.onkeydown=e=>{ if(e.key==='Enter') submit(); };
+    });
     live(p);
   }
   function live(p){
@@ -1021,11 +1200,11 @@ function playView(code){
       const top=Object.entries(res).sort((a,b)=>a[1].rank-b[1].rank).slice(0,5);
       app.innerHTML=`<div class="card" style="max-width:520px;margin:0 auto">${head}
         <div style="text-align:center">${r?`<div class="done-ring">第 ${r.rank} 名</div><p>你的牌型：<b>${r.name}</b>　本局 +${r.pts} 分</p>`:`<h2>本局未送出</h2>`}</div>
-        ${r?`<p class="muted" style="text-align:center;margin:4px 0">你的五張牌（金框＝你選的）</p>${fiveHTML(deal,r.a,r.b,true)}`:`<div class="comm">${deal.comm.map(c=>cardHTML(c)).join('')}</div>`}
+        ${r?`<p class="muted" style="text-align:center;margin:4px 0">你的五張牌（金框＝你選的）</p>${resFive(deal,r,true)}`:`<div class="comm">${deal.comm.map(c=>cardHTML(c)).join('')}</div>`}
         <p class="muted" style="text-align:center;margin:14px 0 6px">16 張記憶牌</p>
         <div class="cards" style="max-width:300px">${deal.board.map((c,i)=>cardHTML(c,r?([r.a,r.b].includes(i)?'hl':'dim'):'',POS[i])).join('')}</div>
         <h3 style="margin-top:16px">本局前 5 名</h3>
-        <table class="t">${top.map(([id,x])=>`<tr class="${id===me?'me':''}"><td class="rk">${x.rank}</td><td>${esc(room.players[id]?.name||'')}<div style="margin-top:4px">${fiveHTML(deal,x.a,x.b)}</div></td><td>${x.name}</td></tr>`).join('')}</table></div>`;
+        <table class="t">${top.map(([id,x])=>`<tr class="${id===me?'me':''}"><td class="rk">${x.rank}</td><td>${esc(room.players[id]?.name||'')}<div style="margin-top:4px">${resFive(deal,x)}</div></td><td>${x.name}</td></tr>`).join('')}</table></div>`;
       return;
     }
   }
