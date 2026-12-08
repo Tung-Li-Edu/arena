@@ -122,6 +122,12 @@ table.t tr.me td{background:#2a2516}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .banner{background:#2a2516;border:1px solid #6b5330;color:var(--gold);padding:10px 14px;border-radius:12px;font-size:14px;margin-bottom:14px}
 .hidden{display:none!important}
+.qd{border-top:1px solid var(--line);padding:10px 0}
+.qd summary{cursor:pointer;font-size:16px;padding:4px 0}
+.qd summary b{color:var(--gold);font-size:18px}
+.qd .rgrid{width:min(80vw,300px)}
+.qd .cube-svg{width:min(80vw,340px)}
+.rgrid div.in{background:#f3c96b;box-shadow:inset 0 0 0 3px #c0392b}
 .foot{max-width:1100px;margin:40px auto 0;padding:18px 16px 28px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;line-height:1.8;text-align:center}
 .botline{font-size:14px;color:var(--blue);font-weight:600}
 .vs{display:flex;justify-content:center;gap:18px;align-items:center;margin:10px 0}
@@ -549,7 +555,8 @@ function hostView(code){
     if(!room||!room.createdAt){ app.innerHTML=`<div class="card center-card"><h2>找不到房間 ${esc(code)}</h2><a class="btn" href="#/">回首頁</a></div>`; return; }
     const control=!!isHost&&room.hostKey===isHost;
     const key=[room.status,room.game,room.poker?.round,room.poker?.phase].join('|');
-    if(full||key!==lastKey){ lastKey=key; draw(control); }
+    // 大廳：資料一變就重畫；比賽中：只在階段改變時重畫，其餘只更新數字（保留老師展開的題目）
+    if((full&&room.status==='lobby')||key!==lastKey){ lastKey=key; draw(control); }
     else live();
   }
   function draw(control){
@@ -598,11 +605,33 @@ function hostView(code){
           ${control&&room.status==='ended'?`<button class="btn small pri" id="again">再玩一局</button>`:''}
         </div>
       </div>
-      <div id="hostBody"></div>`;
+      <div id="hostBody"></div>
+      ${g.timed&&!(projector&&room.status==='playing')?'<div id="qPanel" class="card" style="margin-top:14px"></div>':''}`;
     if($('#proj')) $('#proj').onclick=()=>{ projector=!projector; draw(control); };
     if($('#endNow')) $('#endNow').onclick=()=>{ if(confirm('確定要現在結束比賽？')) DB.update({[`rooms/${code}/status`]:'ended',[`rooms/${code}/endedAt`]:now()}); };
     if($('#again')) $('#again').onclick=()=>resetRoom(code,room);
-    if(room.game==='poker') drawPokerHost(control); else live();
+    if(room.game==='poker') drawPokerHost(control); else { live(); buildQPanel(); }
+  }
+  function buildQPanel(){
+    const el=$('#qPanel'); if(!el) return;
+    const s=room.settings, ended=room.status==='ended', review=ended&&room.game==='rect';
+    const qs=[...Array(s.count)].map((_,i)=>QGEN[room.game](room.seed,i,s.diff,s.ctype||'mix'));
+    el.innerHTML=`<h3>題目與答案${review?'（點開題目，可逐一框出長方形）':''}</h3>${ended?'':'<p class="muted" style="margin:-4px 0 8px;font-size:13px">只在老師畫面顯示；按「投影模式」時會隱藏。</p>'}`
+      +qs.map((q,i)=>`<details class="qd" data-i="${i}"><summary>第 ${i+1} 題　答案：<b>${q.answer}</b>${q.type==='views'?`（${q.ask==='max'?'最多':'最少'}）`:''}</summary><div class="qbody">${QHTML[room.game](q)}
+        ${review?`<div class="toolbar" style="justify-content:center"><button class="btn small" data-prev>上一個</button><span class="rv" style="min-width:150px;text-align:center">點「下一個」開始</span><button class="btn small" data-next>下一個</button></div>`:''}</div></details>`).join('');
+    if(!review) return;
+    el.querySelectorAll('details.qd').forEach(d=>{
+      const q=qs[+d.dataset.i], n=q.grid.length, list=[];
+      for(let r1=0;r1<n;r1++)for(let r2=r1;r2<n;r2++)for(let c1=0;c1<n;c1++)for(let c2=c1;c2<n;c2++){ let t=0; for(let r=r1;r<=r2;r++)for(let c=c1;c<=c2;c++) t+=q.grid[r][c]; if(t===q.target) list.push([r1,r2,c1,c2]); }
+      let k=-1;
+      const show=()=>{ const cells=d.querySelectorAll('.rgrid div'); cells.forEach(c=>c.classList.remove('in'));
+        const rv=d.querySelector('.rv'); if(k<0){ rv.textContent='點「下一個」開始'; return; }
+        const [r1,r2,c1,c2]=list[k], nums=[];
+        for(let r=r1;r<=r2;r++)for(let c=c1;c<=c2;c++){ cells[r*n+c].classList.add('in'); if(q.grid[r][c]) nums.push(q.grid[r][c]); }
+        rv.textContent=`第 ${k+1} / ${list.length} 個：${nums.join(' + ')} = ${q.target}`; };
+      d.querySelector('[data-next]').onclick=()=>{ k=(k+1)%list.length; show(); };
+      d.querySelector('[data-prev]').onclick=()=>{ k=k<=0?list.length-1:k-1; show(); };
+    });
   }
   function live(){
     if(!room||room.status==='lobby') return;
