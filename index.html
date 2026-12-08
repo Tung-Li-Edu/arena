@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>東立數理競技場</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root{
+  --bg:#0d1420; --bg2:#141d2c; --panel:#1a2537; --panel2:#22304a; --line:#2e3d58;
+  --text:#e9eef6; --muted:#93a1b8; --gold:#f0c27b; --gold2:#e0a955;
+  --ok:#5fd49a; --bad:#ff7a7a; --blue:#7fb2ff;
+  --cube-top:#f6e3bf; --cube-l:#d9a55a; --cube-r:#b07a35; --cube-line:#5a3d17;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+body{min-height:100vh;background:radial-gradient(1200px 600px at 50% -200px,#1d2a42 0%,var(--bg) 70%)}
+button{font:inherit;cursor:pointer}
+input,select{font:inherit}
+.wrap{max-width:1100px;margin:0 auto;padding:16px}
+header.top{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
+.brand{display:flex;gap:10px;align-items:center;font-weight:700;letter-spacing:.06em}
+.brand .dot{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,var(--gold),var(--gold2));display:grid;place-items:center;color:#2a1a05;font-size:15px}
+.brand small{display:block;font-weight:400;color:var(--muted);font-size:11px;letter-spacing:.1em}
+.mode-badge{font-size:12px;color:var(--muted);border:1px solid var(--line);padding:4px 10px;border-radius:99px}
+.mode-badge.local{color:var(--gold);border-color:#6b5330}
+.hero{text-align:center;padding:36px 8px 16px}
+.hero h1{font-size:clamp(28px,6vw,46px);margin:8px 0;line-height:1.25}
+.hero h1 em{font-style:normal;color:var(--gold)}
+.hero p{color:var(--muted);margin:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px}
+.card + .card{margin-top:14px}
+.center-card{max-width:460px;margin:18px auto}
+.tabs{display:flex;background:var(--bg2);border-radius:12px;padding:4px;gap:4px;margin-bottom:18px}
+.tabs button{flex:1;border:0;background:transparent;color:var(--muted);padding:10px;border-radius:9px;font-weight:600}
+.tabs button.on{background:var(--panel2);color:var(--text)}
+label.f{display:block;font-size:13px;color:var(--muted);margin:12px 0 6px;font-weight:600}
+input.t{width:100%;padding:13px 14px;border-radius:11px;border:1px solid var(--line);background:#0b111b;color:var(--text);font-size:17px}
+input.t:focus{outline:2px solid var(--gold2);border-color:transparent}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:12px;padding:13px 18px;font-weight:700;background:var(--panel2);color:var(--text)}
+.btn.pri{background:linear-gradient(135deg,var(--gold),var(--gold2));color:#2a1a05}
+.btn.block{width:100%;margin-top:16px}
+.btn.small{padding:7px 12px;font-size:13px;border-radius:9px}
+.btn.ghost{background:transparent;border:1px solid var(--line)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.err{color:var(--bad);font-size:14px;min-height:20px;margin-top:8px}
+.muted{color:var(--muted)}
+.row{display:flex;gap:14px;flex-wrap:wrap}
+.grow{flex:1;min-width:260px}
+h2{margin:0 0 12px;font-size:20px}
+h3{margin:0 0 10px;font-size:16px;color:var(--gold)}
+.code-big{font-size:clamp(40px,9vw,72px);font-weight:800;letter-spacing:.14em;color:var(--gold);line-height:1}
+.joinbox{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+#qr{background:#fff;padding:8px;border-radius:10px;line-height:0}
+#qr:empty{display:none}
+.link{font-size:13px;color:var(--muted);word-break:break-all}
+.games{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.gopt{border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--bg2);text-align:left;color:var(--text)}
+.gopt b{display:block;font-size:17px;margin-bottom:4px}
+.gopt span{font-size:13px;color:var(--muted)}
+.gopt.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset;background:#2a2516}
+.gopt:disabled{cursor:default}
+.settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
+.settings select{width:100%;padding:10px;border-radius:10px;background:#0b111b;color:var(--text);border:1px solid var(--line)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{background:var(--panel2);border-radius:99px;padding:7px 12px;font-size:14px;display:inline-flex;gap:8px;align-items:center}
+.chip.me{outline:2px solid var(--gold)}
+.chip button{border:0;background:transparent;color:var(--muted);padding:0;font-size:15px;line-height:1}
+.count{font-size:14px;color:var(--muted)}
+.rules{font-size:15px;line-height:1.75;color:#cfd8e6}
+.rules li{margin-bottom:4px}
+.bar{height:8px;background:#0b111b;border-radius:99px;overflow:hidden;min-width:80px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--gold2),var(--gold))}
+table.t{width:100%;border-collapse:collapse;font-size:15px}
+table.t th{text-align:left;color:var(--muted);font-weight:600;font-size:13px;padding:8px 6px;border-bottom:1px solid var(--line)}
+table.t td{padding:9px 6px;border-bottom:1px solid #222f45}
+table.t tr.me td{background:#2a2516}
+.rk{font-weight:800;color:var(--gold);width:40px}
+.tag{font-size:12px;border-radius:99px;padding:3px 9px;background:var(--panel2);color:var(--muted);white-space:nowrap}
+.tag.ok{background:#173a2a;color:var(--ok)}
+.tag.run{background:#1c2c4a;color:var(--blue)}
+.statline{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.timer{font-variant-numeric:tabular-nums;font-size:28px;font-weight:800}
+.timer.small{font-size:20px}
+.pen{color:var(--bad);font-size:14px;font-weight:600}
+.qhead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
+.qnum{font-size:15px;color:var(--muted)}
+.target{display:inline-flex;flex-direction:column;align-items:center;background:var(--panel2);border-radius:14px;padding:10px 18px;min-width:96px}
+.target small{font-size:11px;letter-spacing:.15em;color:var(--muted)}
+.target b{font-size:38px;color:var(--gold);line-height:1.1}
+.rgrid{display:grid;gap:0;background:#f7f3ea;border:3px solid #f7f3ea;border-radius:8px;width:min(92vw,380px);aspect-ratio:1}
+.rgrid div{display:grid;place-items:center;border:1.5px solid #2b2b2b;color:#141414;font-weight:800;font-size:clamp(20px,6vw,32px);font-family:Georgia,"Times New Roman",serif}
+.qarea{display:flex;gap:18px;align-items:center;justify-content:center;flex-wrap:wrap;margin:8px 0 14px}
+.ansrow{display:flex;gap:10px;max-width:380px;margin:0 auto}
+.ansrow input{text-align:center;font-size:24px;font-weight:700;-moz-appearance:textfield}
+.ansrow input::-webkit-outer-spin-button,.ansrow input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.ansrow .btn{white-space:nowrap}
+.feedback{text-align:center;min-height:26px;font-weight:700;margin-top:10px}
+.feedback.ok{color:var(--ok)}.feedback.bad{color:var(--bad)}
+.cube-svg{width:min(92vw,440px);height:auto;display:block;margin:0 auto}
+.bigmsg{text-align:center;padding:40px 10px}
+.bigmsg .n{font-size:96px;font-weight:900;color:var(--gold);line-height:1}
+.done-ring{font-size:56px;font-weight:900;color:var(--gold)}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;max-width:400px;margin:0 auto}
+.pc{aspect-ratio:5/7;border-radius:9px;background:#fbfaf6;color:#111;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;font-size:clamp(16px,4.5vw,24px);position:relative;border:2px solid transparent;user-select:none}
+.pc .s{font-size:.95em;line-height:1}
+.pc.red{color:#c8312f}
+.pc.back{background:repeating-linear-gradient(45deg,#2b3d63,#2b3d63 6px,#243455 6px,#243455 12px);color:#dfe7f7;border-color:#3b5283}
+.pc.back.sel{border-color:var(--gold);box-shadow:0 0 0 3px var(--gold);background:#4a3a1d}
+.pc .pos{position:absolute;top:4px;left:6px;font-size:11px;font-weight:700;opacity:.7}
+.pc.hl{box-shadow:0 0 0 3px var(--gold)}
+.pc.dim{opacity:.35}
+.comm{display:flex;gap:8px;justify-content:center;margin:12px 0}
+.comm .pc{width:64px}
+.hand{display:flex;gap:4px}
+.hand .pc{width:34px;font-size:14px;border-radius:5px}
+.phase{font-size:13px;letter-spacing:.12em;color:var(--gold);font-weight:700}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.banner{background:#2a2516;border:1px solid #6b5330;color:var(--gold);padding:10px 14px;border-radius:12px;font-size:14px;margin-bottom:14px}
+.hidden{display:none!important}
+@media (max-width:600px){.wrap{padding:10px}.card{padding:16px;border-radius:14px}table.t{font-size:14px}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><div class="dot">✦</div><div>東立數理競技場<small>THINKING ARENA</small></div></div>
+  <span id="modeBadge" class="mode-badge"></span>
+</header>
+<main class="wrap" id="app"></main>
+
+<script type="module">
+/* =========================================================
+   設定：把 Firebase 專案的設定貼在這裡（見部署說明）。
+   保持 null 時為「本機測試模式」：只能在同一台電腦、同一個瀏覽器的不同分頁測試。
+   ========================================================= */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBIe6f04NaYgW7bSnERYy8bbEOsby5jxcU",
+  authDomain: "test1-80cac.firebaseapp.com",
+  databaseURL: "https://test1-80cac-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "test1-80cac",
+  storageBucket: "test1-80cac.firebasestorage.app",
+  messagingSenderId: "162524103301",
+  appId: "1:162524103301:web:79ccd10e7f8083dd3f5fec"
+};
+
+const MAX_PLAYERS = 20;
+const PENALTY_MS = 10000;          // 答錯罰 10 秒
+const POKER_PICK_MS = 60000;       // 記憶撲克：選牌時間
+const POKER_REVEAL_AUTO_MS = 25000;// 記憶撲克：公布結果後自動進下一局
+const COUNTDOWN_MS = 3000;         // 開始前倒數
+
+const GAMES = {
+  rect: { name:'數長方形', desc:'數出數字總和等於目標的長方形', timed:true },
+  cube: { name:'數方塊', desc:'看立體圖，數出方塊總數', timed:true },
+  poker:{ name:'記憶撲克', desc:'記住 16 張牌，組出最大牌型', timed:false },
+};
+const DIFF_NAME = { easy:'簡單', normal:'普通', hard:'困難' };
+const DEFAULT_SETTINGS = { count:5, diff:'normal', limit:10, rounds:5, memo:20 };
+
+/* ---------------- 資料庫：Firebase 或本機測試 ---------------- */
+function makeLocal(){
+  const KEY='tlarena_db_v1';
+  const read=()=>{ try{ return JSON.parse(localStorage.getItem(KEY))||{}; }catch{ return {}; } };
+  const parts=p=>p.split('/').filter(Boolean);
+  const getAt=(o,p)=>parts(p).reduce((a,k)=>a==null?undefined:a[k],o);
+  const setAt=(o,p,v)=>{ const ks=parts(p); let a=o;
+    for(let i=0;i<ks.length-1;i++){ if(a[ks[i]]==null||typeof a[ks[i]]!=='object') a[ks[i]]={}; a=a[ks[i]]; }
+    const last=ks[ks.length-1];
+    if(v===null||v===undefined) delete a[last]; else a[last]=JSON.parse(JSON.stringify(v)); };
+  let ls=[];
+  const notify=()=>{ const root=read(); for(const l of ls){ const v=getAt(root,l.path); const s=JSON.stringify(v??null); if(s!==l.last){ l.last=s; l.cb(JSON.parse(s)); } } };
+  addEventListener('storage',e=>{ if(e.key===KEY) notify(); });
+  return {
+    mode:'local', serverNow:()=>Date.now(),
+    async get(p){ return getAt(read(),p)??null; },
+    async update(map){ const root=read(); for(const [p,v] of Object.entries(map)) setAt(root,p,v); localStorage.setItem(KEY,JSON.stringify(root)); notify(); },
+    on(p,cb){ const l={path:p,cb,last:undefined}; ls.push(l); setTimeout(()=>{ const v=getAt(read(),p); l.last=JSON.stringify(v??null); cb(JSON.parse(l.last)); }); return ()=>{ ls=ls.filter(x=>x!==l); }; },
+  };
+}
+async function makeFirebase(cfg){
+  const { initializeApp } = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js');
+  const { getDatabase, ref, onValue, update, get } = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js');
+  const db=getDatabase(initializeApp(cfg)); let offset=0;
+  onValue(ref(db,'.info/serverTimeOffset'),s=>{ offset=s.val()||0; });
+  return {
+    mode:'firebase', serverNow:()=>Date.now()+offset,
+    async get(p){ return (await get(ref(db,p))).val(); },
+    async update(map){ await update(ref(db),map); },
+    on(p,cb){ return onValue(ref(db,p),s=>cb(s.val())); },
+  };
+}
+let DB;
+
+/* ---------------- 小工具 ---------------- */
+const $=s=>document.querySelector(s);
+const app=$('#app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const now=()=>DB.serverNow();
+const rid=(n=10)=>{ const a='abcdefghijkmnpqrstuvwxyz23456789'; let s=''; for(let i=0;i<n;i++) s+=a[Math.floor(Math.random()*a.length)]; return s; };
+const newCode=()=>{ const a='ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s=''; for(let i=0;i<5;i++) s+=a[Math.floor(Math.random()*a.length)]; return s; };
+const fmt=ms=>{ ms=Math.max(0,ms); const s=Math.floor(ms/1000); return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`; };
+const fmt1=ms=>{ ms=Math.max(0,ms); const s=ms/1000; const m=Math.floor(s/60); return `${m}:${(s-m*60).toFixed(1).padStart(4,'0')}`; };
+function pid(){ let p=localStorage.getItem('tlarena_pid'); if(!p){ p='p'+rid(10); localStorage.setItem('tlarena_pid',p); } return p; }
+function mulberry32(a){ return function(){ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+const seedRng=(seed,i)=>mulberry32((seed*2654435761 + (i+1)*40503) >>> 0);
+const ri=(rng,a,b)=>a+Math.floor(rng()*(b-a+1));
+const sortedPlayers=room=>Object.entries(room.players||{}).map(([id,p])=>({id,...p})).sort((a,b)=>(a.joinedAt||0)-(b.joinedAt||0));
+
+/* ---------------- 題目產生：數長方形 ---------------- */
+function genRect(seed,i,diff){
+  const rng=seedRng(seed,i);
+  const C={easy:{n:3,max:5,blank:.3,lo:2,hi:4},normal:{n:4,max:6,blank:.3,lo:3,hi:6},hard:{n:5,max:9,blank:.25,lo:4,hi:9}}[diff]||{};
+  let best=null;
+  for(let t=0;t<300;t++){
+    const g=[]; for(let r=0;r<C.n;r++){ g.push([]); for(let c=0;c<C.n;c++) g[r].push(rng()<C.blank?0:ri(rng,1,C.max)); }
+    const cnt={};
+    for(let r1=0;r1<C.n;r1++)for(let r2=r1;r2<C.n;r2++)for(let c1=0;c1<C.n;c1++)for(let c2=c1;c2<C.n;c2++){
+      let s=0; for(let r=r1;r<=r2;r++)for(let c=c1;c<=c2;c++) s+=g[r][c];
+      if(s>0) cnt[s]=(cnt[s]||0)+1;
+    }
+    const cands=Object.entries(cnt).filter(([s,k])=>k>=C.lo&&k<=C.hi&&+s>=3);
+    if(cands.length){ const [s,k]=cands[Math.floor(rng()*cands.length)]; return {grid:g,target:+s,answer:k}; }
+    if(!best){ const e=Object.entries(cnt)[0]; if(e) best={grid:g,target:+e[0],answer:e[1]}; }
+  }
+  return best;
+}
+function rectHTML(q){
+  const n=q.grid.length;
+  return `<div class="qarea"><div class="rgrid" style="grid-template-columns:repeat(${n},1fr)">${q.grid.flat().map(v=>`<div>${v||''}</div>`).join('')}</div>
+    <div class="target"><small>TARGET</small><b>${q.target}</b></div></div>
+    <p class="muted" style="text-align:center;margin:0 0 12px;font-size:14px">內部數字總和剛好等於 ${q.target} 的長方形有幾個？（可包含空格，單一格也算）</p>`;
+}
+
+/* ---------------- 題目產生：數方塊 ---------------- */
+function genCube(seed,i,diff){
+  const rng=seedRng(seed,i);
+  const C={easy:{n:3,h:3},normal:{n:4,h:4},hard:{n:5,h:5}}[diff]||{n:4,h:4};
+  for(let t=0;t<50;t++){
+    const h=[];
+    for(let x=0;x<C.n;x++){ h.push([]); for(let y=0;y<C.n;y++){
+      const cap=Math.min(x?h[x-1][y]:C.h, y?h[x][y-1]:C.h);
+      let v=cap===0?0:ri(rng,Math.max(0,cap-2),cap);
+      if(x===0&&y===0) v=C.h;
+      h[x].push(v);
+    } }
+    const total=h.flat().reduce((a,b)=>a+b,0);
+    const minT={3:6,4:12,5:20}[C.n]||6;
+    if(total>=minT) return {h,answer:total};
+  }
+  const h=Array.from({length:C.n},(_,x)=>Array.from({length:C.n},(_,y)=>Math.max(0,C.h-x-y)));
+  return {h,answer:h.flat().reduce((a,b)=>a+b,0)};
+}
+function cubeSVG(q){
+  const n=q.h.length, a=30, maxH=Math.max(...q.h.flat());
+  const P=(x,y,z)=>[(x-y)*a, (x+y)*a/2 - z*a];
+  const pts=arr=>arr.map(p=>P(...p).map(v=>v.toFixed(1)).join(',')).join(' ');
+  let floor='', cubes='';
+  for(let x=0;x<n;x++)for(let y=0;y<n;y++) floor+=`<polygon points="${pts([[x,y,0],[x+1,y,0],[x+1,y+1,0],[x,y+1,0]])}" fill="none" stroke="#3b4a66" stroke-width="1"/>`;
+  const list=[];
+  for(let x=0;x<n;x++)for(let y=0;y<n;y++)for(let z=0;z<q.h[x][y];z++) list.push([x,y,z]);
+  list.sort((A,B)=>(A[0]+A[1])-(B[0]+B[1]) || A[2]-B[2]);
+  const st='stroke="var(--cube-line)" stroke-width="1.2" stroke-linejoin="round"';
+  for(const [x,y,z] of list){
+    cubes+=`<polygon points="${pts([[x+1,y,z],[x+1,y+1,z],[x+1,y+1,z+1],[x+1,y,z+1]])}" fill="var(--cube-r)" ${st}/>`;
+    cubes+=`<polygon points="${pts([[x,y+1,z],[x+1,y+1,z],[x+1,y+1,z+1],[x,y+1,z+1]])}" fill="var(--cube-l)" ${st}/>`;
+    cubes+=`<polygon points="${pts([[x,y,z+1],[x+1,y,z+1],[x+1,y+1,z+1],[x,y+1,z+1]])}" fill="var(--cube-top)" ${st}/>`;
+  }
+  const minX=-n*a-6, maxX=n*a+6, minY=-maxH*a-6, maxY=n*a+6;
+  return `<svg class="cube-svg" viewBox="${minX} ${minY} ${maxX-minX} ${maxY-minY}" xmlns="http://www.w3.org/2000/svg">${floor}${cubes}</svg>`;
+}
+function cubeHTML(q){
+  return `<div class="qarea">${cubeSVG(q)}</div><p class="muted" style="text-align:center;margin:0 0 12px;font-size:14px">共有幾個方塊？看不到的地方也一路堆到底，沒有中空。</p>`;
+}
+const QGEN={ rect:genRect, cube:genCube };
+const QHTML={ rect:rectHTML, cube:cubeHTML };
+
+/* ---------------- 記憶撲克 ---------------- */
+const RANKS={11:'J',12:'Q',13:'K',14:'A'};
+const SUITS=['♠','♥','♦','♣'];
+const HAND_NAMES=['高牌','一對','兩對','三條','順子','同花','葫蘆','四條','同花順'];
+function pokerDeal(seed,round){
+  const rng=seedRng(seed,1000+round);
+  const deck=[]; for(let s=0;s<4;s++)for(let r=2;r<=14;r++) deck.push({r,s});
+  for(let i=deck.length-1;i>0;i--){ const j=Math.floor(rng()*(i+1)); [deck[i],deck[j]]=[deck[j],deck[i]]; }
+  return { board:deck.slice(0,16), comm:deck.slice(16,19) };
+}
+function evalHand(cards){
+  const rs=cards.map(c=>c.r).sort((a,b)=>b-a);
+  const cnt={}; rs.forEach(r=>cnt[r]=(cnt[r]||0)+1);
+  const g=Object.entries(cnt).map(([r,c])=>[+c,+r]).sort((a,b)=>b[0]-a[0]||b[1]-a[1]);
+  const flush=cards.every(c=>c.s===cards[0].s);
+  const u=[...new Set(rs)]; let sh=0;
+  if(u.length===5){ if(u[0]-u[4]===4) sh=u[0]; else if(u.join()==='14,5,4,3,2') sh=5; }
+  let cat,tb;
+  if(sh&&flush){cat=8;tb=[sh];}
+  else if(g[0][0]===4){cat=7;tb=g.map(x=>x[1]);}
+  else if(g[0][0]===3&&g[1][0]===2){cat=6;tb=g.map(x=>x[1]);}
+  else if(flush){cat=5;tb=rs;}
+  else if(sh){cat=4;tb=[sh];}
+  else if(g[0][0]===3){cat=3;tb=g.map(x=>x[1]);}
+  else if(g[0][0]===2&&g[1][0]===2){cat=2;tb=g.map(x=>x[1]);}
+  else if(g[0][0]===2){cat=1;tb=g.map(x=>x[1]);}
+  else {cat=0;tb=rs;}
+  return {cat,tb,name:HAND_NAMES[cat]};
+}
+function cmpHand(a,b){ if(a.cat!==b.cat) return b.cat-a.cat; for(let i=0;i<Math.max(a.tb.length,b.tb.length);i++){ const d=(b.tb[i]||0)-(a.tb[i]||0); if(d) return d; } return 0; }
+const cardHTML=(c,extra='',pos='')=>`<div class="pc ${c.s===1||c.s===2?'red':''} ${extra}">${pos?`<span class="pos">${pos}</span>`:''}<span>${RANKS[c.r]||c.r}</span><span class="s">${SUITS[c.s]}</span></div>`;
+const POS='ABCDEFGHIJKLMNOP';
+function pokerScore(room){
+  const P=room.poker, deal=pokerDeal(room.seed,P.round);
+  const picks=(P.picks&&P.picks['r'+P.round])||{};
+  const players=sortedPlayers(room);
+  const entries=players.filter(p=>picks[p.id]).map(p=>{ const k=picks[p.id]; const hand=evalHand([deal.board[k.a],deal.board[k.b],...deal.comm]); return {id:p.id,at:k.at,a:k.a,b:k.b,hand}; });
+  entries.sort((x,y)=>cmpHand(x.hand,y.hand)||x.at-y.at);
+  const M=entries.length, res={};
+  entries.forEach((e,i)=>{ res[e.id]={rank:i+1,pts:M-i,cat:e.hand.cat,name:e.hand.name,a:e.a,b:e.b}; });
+  return res;
+}
+
+/* ---------------- 排名計算（計時賽） ---------------- */
+function timedRows(room){
+  const s=room.settings, N=s.count, start=room.startAt||0;
+  const deadline=s.limit?start+s.limit*60000:Infinity;
+  const tnow=room.status==='ended'?(room.endedAt||now()):now();
+  return sortedPlayers(room).map(p=>{
+    const solved=p.solved||0, wrong=p.wrong||0, pen=wrong*PENALTY_MS;
+    const finished=!!p.finishAt;
+    const rankTime=((p.finishAt||p.lastAt||start)-start)+pen;
+    const liveTime=finished?(p.finishAt-start+pen):(Math.min(tnow,deadline)-start+pen);
+    return {...p,solved,wrong,pen,finished,rankTime,liveTime,N};
+  }).sort((a,b)=>b.solved-a.solved||a.rankTime-b.rankTime);
+}
+
+/* ---------------- 路由 ---------------- */
+let cleanups=[];
+function cleanup(){ cleanups.forEach(f=>{ try{f();}catch{} }); cleanups=[]; }
+function every(ms,fn){ const t=setInterval(fn,ms); cleanups.push(()=>clearInterval(t)); }
+function route(){
+  cleanup();
+  const [,page,code]=(location.hash.slice(1)||'/').split('/');
+  if(page==='host'&&code) return hostView(code.toUpperCase());
+  if(page==='play'&&code) return playView(code.toUpperCase());
+  homeView(page==='join'?(code||'').toUpperCase():'');
+}
+addEventListener('hashchange',route);
+
+/* ---------------- 首頁 ---------------- */
+function homeView(prefill){
+  let tab=prefill?'join':'join';
+  const draw=()=>{
+    app.innerHTML=`
+    <div class="hero"><div class="phase">THINKING ARENA</div><h1>一起想，<em>比誰更快。</em></h1><p>最多 ${MAX_PLAYERS} 人同房計時賽。學生用手機輸入房間代碼加入。</p></div>
+    <div class="card center-card">
+      <div class="tabs"><button data-t="join" class="${tab==='join'?'on':''}">加入遊戲</button><button data-t="host" class="${tab==='host'?'on':''}">老師開房</button></div>
+      <div id="pane"></div>
+    </div>`;
+    app.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{ tab=b.dataset.t; draw(); });
+    const pane=$('#pane');
+    if(tab==='join'){
+      pane.innerHTML=`
+        <label class="f">你的名字</label><input class="t" id="nm" maxlength="12" placeholder="請輸入姓名或暱稱" value="${esc(localStorage.getItem('tlarena_name')||'')}">
+        <label class="f">房間代碼</label><input class="t" id="cd" maxlength="5" placeholder="例如 AB3CD" style="text-transform:uppercase;letter-spacing:.15em" value="${esc(prefill)}">
+        <button class="btn pri block" id="go">加入</button><div class="err" id="er"></div>`;
+      const go=async()=>{
+        const nm=$('#nm').value.trim(), cd=$('#cd').value.trim().toUpperCase();
+        if(!nm) return $('#er').textContent='請輸入名字';
+        if(cd.length!==5) return $('#er').textContent='房間代碼是 5 個字';
+        $('#go').disabled=true; $('#er').textContent='';
+        const msg=await joinRoom(cd,nm);
+        if(msg){ $('#er').textContent=msg; $('#go').disabled=false; return; }
+        location.hash=`#/play/${cd}`;
+      };
+      $('#go').onclick=go; pane.querySelectorAll('input').forEach(i=>i.onkeydown=e=>{ if(e.key==='Enter') go(); });
+    }else{
+      pane.innerHTML=`<p class="muted" style="margin:0 0 6px;line-height:1.7">建立房間後，在房間裡選遊戲與設定，再讓學生用代碼加入。這台裝置就是老師的控制台，比賽中請保持開啟。</p>
+        <button class="btn pri block" id="mk">建立房間</button>
+        <label class="f" style="margin-top:20px">回到已建立的房間</label>
+        <div class="ansrow" style="max-width:none"><input class="t" id="hc" maxlength="5" placeholder="房間代碼" style="text-transform:uppercase;letter-spacing:.15em"><button class="btn" id="hg">前往</button></div>
+        <div class="err" id="er"></div>`;
+      $('#mk').onclick=async()=>{
+        $('#mk').disabled=true;
+        let code; for(let i=0;i<8;i++){ code=newCode(); if(!(await DB.get(`rooms/${code}/createdAt`))) break; }
+        const hostKey=rid(16); localStorage.setItem('tlarena_host_'+code,hostKey);
+        await DB.update({[`rooms/${code}`]:{ createdAt:now(), hostKey, game:'rect', settings:DEFAULT_SETTINGS, status:'lobby', seed:Math.floor(Math.random()*1e9) }});
+        location.hash=`#/host/${code}`;
+      };
+      $('#hg').onclick=()=>{ const c=$('#hc').value.trim().toUpperCase(); if(c.length===5) location.hash=`#/host/${c}`; };
+    }
+  };
+  draw();
+}
+async function joinRoom(code,name){
+  const room=await DB.get(`rooms/${code}`);
+  if(!room||!room.createdAt) return '找不到這個房間，請確認代碼';
+  const me=pid(); localStorage.setItem('tlarena_name',name);
+  const players=room.players||{};
+  if(players[me]){ await DB.update({[`rooms/${code}/players/${me}/name`]:name}); return ''; }
+  if(room.status!=='lobby') return '比賽已經開始，請等下一局';
+  if(Object.keys(players).length>=MAX_PLAYERS) return `房間已滿（最多 ${MAX_PLAYERS} 人）`;
+  await DB.update({[`rooms/${code}/players/${me}`]:{name,joinedAt:now()}});
+  return '';
+}
+
+/* ---------------- 規則說明 ---------------- */
+function rulesHTML(game,s){
+  if(game==='rect') return `<ul class="rules">
+    <li>畫面出現一個數字方格和一個<b>目標數字</b>。</li>
+    <li>數出「格子內數字總和<b>剛好等於</b>目標」的長方形有幾個（單一格、包含空格都算）。</li>
+    <li>共 ${s.count} 題，答錯<b>罰 10 秒</b>，可以重答，答對才進下一題。</li>
+    <li>先比答對題數，再比總用時（含罰秒）。${s.limit?`時間上限 ${s.limit} 分鐘。`:''}</li></ul>`;
+  if(game==='cube') return `<ul class="rules">
+    <li>看立體圖，數出<b>方塊的總數</b>。</li>
+    <li>看不到的地方，方塊也一路堆到地面，沒有中空。</li>
+    <li>共 ${s.count} 題，答錯<b>罰 10 秒</b>，可以重答，答對才進下一題。</li>
+    <li>先比答對題數，再比總用時（含罰秒）。${s.limit?`時間上限 ${s.limit} 分鐘。`:''}</li></ul>`;
+  return `<ul class="rules">
+    <li>16 張牌會公開 <b>${s.memo} 秒</b>，請記住它們的位置。</li>
+    <li>牌蓋起來後，公開 3 張<b>公共牌</b>。在 60 秒內從 16 個位置中選 <b>2 張</b>，和公共牌組成最大的牌型。</li>
+    <li>牌型由大到小：同花順、四條、葫蘆、同花、順子、三條、兩對、一對、高牌。同牌型比點數，再相同則<b>先送出者勝</b>。</li>
+    <li>每局依名次得分（${'第 1 名得分 = 參加人數'}，依序遞減），共 ${s.rounds} 局，累積分數最高者獲勝。</li></ul>`;
+}
+
+/* ---------------- 老師控制台 ---------------- */
+function hostView(code){
+  const isHost=localStorage.getItem('tlarena_host_'+code);
+  let room=null, projector=false, lastKey='';
+  app.innerHTML=`<div class="bigmsg muted">連線中…</div>`;
+  const off=DB.on(`rooms/${code}`,r=>{ room=r; render(true); });
+  cleanups.push(off);
+  every(500,()=>{ if(room){ if(isHost&&room.hostKey===isHost) hostTick(code,room); render(false); } });
+
+  function render(full){
+    if(!room||!room.createdAt){ app.innerHTML=`<div class="card center-card"><h2>找不到房間 ${esc(code)}</h2><a class="btn" href="#/">回首頁</a></div>`; return; }
+    const control=!!isHost&&room.hostKey===isHost;
+    const key=[room.status,room.game,room.poker?.round,room.poker?.phase].join('|');
+    if(full||key!==lastKey){ lastKey=key; draw(control); }
+    else live();
+  }
+  function draw(control){
+    const s=room.settings, players=sortedPlayers(room);
+    if(room.status==='lobby'){
+      const link=`${location.origin}${location.pathname}#/join/${code}`;
+      const active=document.activeElement&&document.activeElement.tagName==='SELECT';
+      if(active) return;
+      app.innerHTML=`
+      ${DB.mode==='local'?`<div class="banner">本機測試模式：只能在這個瀏覽器開新分頁當學生測試。正式上課請先設定 Firebase。</div>`:''}
+      ${control?'':`<div class="banner">觀戰模式（只能看，不能操作）</div>`}
+      <div class="row">
+        <div class="card grow">
+          <div class="muted" style="font-size:13px;margin-bottom:8px">房間代碼</div>
+          <div class="joinbox"><div><div class="code-big">${code}</div><div class="link" style="margin-top:10px">${esc(link)}</div></div><div id="qr"></div></div>
+        </div>
+        <div class="card grow">
+          <div class="statline"><h2 style="margin:0">玩家</h2><span class="count">${players.length} / ${MAX_PLAYERS}</span></div>
+          <div class="chips">${players.map(p=>`<span class="chip">${esc(p.name)}${control?`<button data-kick="${p.id}" title="移出">×</button>`:''}</span>`).join('')||'<span class="muted">等待學生加入…</span>'}</div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <h2>選擇遊戲</h2>
+        <div class="games">${Object.entries(GAMES).map(([k,g])=>`<button class="gopt ${room.game===k?'on':''}" data-g="${k}" ${control?'':'disabled'}><b>${g.name}</b><span>${g.desc}</span></button>`).join('')}</div>
+        <div class="settings">${settingsHTML(room.game,s,control)}</div>
+        <div style="margin-top:16px">${rulesHTML(room.game,s)}</div>
+        ${control?`<button class="btn pri block" id="start" ${players.length?'':'disabled'}>開始比賽（${players.length} 人）</button>`:''}
+      </div>`;
+      try{ if(window.QRCode) new QRCode($('#qr'),{text:link,width:132,height:132,correctLevel:QRCode.CorrectLevel.M}); }catch{}
+      if(!control) return;
+      app.querySelectorAll('[data-kick]').forEach(b=>b.onclick=()=>DB.update({[`rooms/${code}/players/${b.dataset.kick}`]:null}));
+      app.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>DB.update({[`rooms/${code}/game`]:b.dataset.g}));
+      app.querySelectorAll('select[data-s]').forEach(el=>el.onchange=()=>{ const v=el.value; DB.update({[`rooms/${code}/settings/${el.dataset.s}`]:isNaN(+v)?v:+v}); el.blur(); });
+      $('#start').onclick=()=>startGame(code,room);
+      return;
+    }
+    // 比賽中 / 結束
+    const g=GAMES[room.game];
+    app.innerHTML=`
+      ${control?'':`<div class="banner">觀戰模式（只能看，不能操作）</div>`}
+      <div class="statline">
+        <div><div class="phase">${g.name} · 房間 ${code}</div><h2 style="margin:4px 0 0" id="hTitle"></h2></div>
+        <div class="toolbar">
+          ${g.timed&&room.status==='playing'?`<button class="btn small ghost" id="proj">${projector?'顯示排名':'投影模式（隱藏排名）'}</button>`:''}
+          ${control&&room.status==='playing'?`<button class="btn small ghost" id="endNow">結束比賽</button>`:''}
+          ${control&&room.status==='ended'?`<button class="btn small pri" id="again">再玩一局</button>`:''}
+        </div>
+      </div>
+      <div id="hostBody"></div>`;
+    if($('#proj')) $('#proj').onclick=()=>{ projector=!projector; draw(control); };
+    if($('#endNow')) $('#endNow').onclick=()=>{ if(confirm('確定要現在結束比賽？')) DB.update({[`rooms/${code}/status`]:'ended',[`rooms/${code}/endedAt`]:now()}); };
+    if($('#again')) $('#again').onclick=()=>resetRoom(code,room);
+    if(room.game==='poker') drawPokerHost(control); else live();
+  }
+  function live(){
+    if(!room||room.status==='lobby') return;
+    if(room.game==='poker') return livePokerHost();
+    const rows=timedRows(room), done=rows.filter(r=>r.finished).length, t=now();
+    const title=$('#hTitle'), body=$('#hostBody'); if(!title||!body) return;
+    if(room.status==='playing'&&t<room.startAt){ title.textContent='準備開始'; body.innerHTML=`<div class="bigmsg"><div class="n">${Math.ceil((room.startAt-t)/1000)}</div></div>`; return; }
+    const s=room.settings, deadline=s.limit?room.startAt+s.limit*60000:0;
+    if(room.status==='playing'){
+      title.innerHTML=`已完成 ${done} / ${rows.length} 人`;
+      const timeInfo=deadline?`剩餘 <span class="timer small">${fmt(deadline-t)}</span>`:`已進行 <span class="timer small">${fmt(t-room.startAt)}</span>`;
+      if(projector){ body.innerHTML=`<div class="card bigmsg"><div class="done-ring">${done} / ${rows.length}</div><p class="muted">人已完成全部 ${s.count} 題</p><p>${timeInfo}</p></div>`; return; }
+      body.innerHTML=`<div class="card"><div class="statline"><span class="muted">${DIFF_NAME[s.diff]} · ${s.count} 題 · 答錯罰 10 秒</span><span>${timeInfo}</span></div>${timedTable(rows,null,true)}</div>`;
+    }else{
+      title.textContent='最終排名';
+      body.innerHTML=`<div class="card">${timedTable(rows,null,true)}</div>`;
+    }
+  }
+  function drawPokerHost(control){
+    const body=$('#hostBody'), P=room.poker||{}, s=room.settings, title=$('#hTitle');
+    if(room.status==='ended'){ title.textContent='最終排名'; body.innerHTML=`<div class="card">${pokerTotalTable(room,null)}</div>`; return; }
+    const deal=pokerDeal(room.seed,P.round);
+    title.textContent=`第 ${P.round} / ${s.rounds} 局`;
+    if(P.phase==='memo'){
+      body.innerHTML=`<div class="card"><div class="statline"><span class="phase">記憶時間</span><span class="timer" id="pt"></span></div><div class="cards">${deal.board.map((c,i)=>cardHTML(c,'',POS[i])).join('')}</div></div>`;
+    }else if(P.phase==='pick'){
+      body.innerHTML=`<div class="card"><div class="statline"><span class="phase">選牌中</span><span class="timer" id="pt"></span></div>
+        <div class="comm">${deal.comm.map(c=>cardHTML(c)).join('')}</div>
+        <div class="cards">${deal.board.map((c,i)=>`<div class="pc back"><span>${POS[i]}</span></div>`).join('')}</div>
+        <p style="text-align:center" id="sub"></p></div>`;
+    }else if(P.phase==='reveal'){
+      const res=(P.results&&P.results['r'+P.round])||{};
+      const rows=sortedPlayers(room).map(p=>({...p,r:res[p.id]})).sort((a,b)=>(a.r?a.r.rank:999)-(b.r?b.r.rank:999));
+      body.innerHTML=`<div class="row"><div class="card grow"><div class="statline"><span class="phase">本局結果</span>${control?`<button class="btn small pri" id="nextR">${P.round>=s.rounds?'看最終排名':'下一局'}</button>`:''}</div>
+        <div class="comm">${deal.comm.map(c=>cardHTML(c)).join('')}</div>
+        <div class="cards" style="max-width:300px">${deal.board.map((c,i)=>cardHTML(c,'',POS[i])).join('')}</div>
+        <p class="muted" style="text-align:center;font-size:13px" id="autoN"></p></div>
+        <div class="card grow"><table class="t"><tr><th>名次</th><th>姓名</th><th>選牌</th><th>牌型</th><th>本局</th><th>累計</th></tr>
+        ${rows.map(p=>`<tr><td class="rk">${p.r?p.r.rank:'–'}</td><td>${esc(p.name)}</td><td>${p.r?`<div class="hand">${cardHTML(deal.board[p.r.a])}${cardHTML(deal.board[p.r.b])}</div>`:'<span class="muted">未送出</span>'}</td><td>${p.r?p.r.name:''}</td><td>+${p.r?p.r.pts:0}</td><td>${p.pts||0}</td></tr>`).join('')}</table></div></div>`;
+      if($('#nextR')) $('#nextR').onclick=()=>pokerNext(code,room);
+    }
+    livePokerHost();
+  }
+  function livePokerHost(){
+    const P=room.poker||{}, t=now(), pt=$('#pt');
+    if(P.phase==='memo'&&pt) pt.textContent=Math.max(0,Math.ceil((P.phaseAt+room.settings.memo*1000-t)/1000))+' 秒';
+    if(P.phase==='pick'){ if(pt) pt.textContent=Math.max(0,Math.ceil((P.phaseAt+POKER_PICK_MS-t)/1000))+' 秒';
+      const sub=$('#sub'); if(sub){ const picks=(P.picks&&P.picks['r'+P.round])||{}; sub.textContent=`已送出 ${Object.keys(picks).filter(k=>room.players&&room.players[k]).length} / ${Object.keys(room.players||{}).length} 人`; } }
+    if(P.phase==='reveal'){ const a=$('#autoN'); if(a) a.textContent=`${Math.max(0,Math.ceil((P.phaseAt+POKER_REVEAL_AUTO_MS-t)/1000))} 秒後自動繼續`; }
+  }
+}
+function settingsHTML(game,s,control){
+  const sel=(k,label,opts)=>`<div><label class="f" style="margin-top:0">${label}</label><select data-s="${k}" ${control?'':'disabled'}>${opts.map(([v,t])=>`<option value="${v}" ${String(s[k])===String(v)?'selected':''}>${t}</option>`).join('')}</select></div>`;
+  if(game==='poker') return sel('rounds','局數',[[3,'3 局'],[5,'5 局'],[7,'7 局'],[10,'10 局']])+sel('memo','記憶時間',[[15,'15 秒'],[20,'20 秒'],[30,'30 秒']]);
+  return sel('count','題數',[3,4,5,6,7,8,9,10].map(n=>[n,n+' 題']))
+    +sel('diff','難度',[['easy','簡單'],['normal','普通'],['hard','困難']])
+    +sel('limit','時間上限',[[3,'3 分鐘'],[5,'5 分鐘'],[10,'10 分鐘'],[15,'15 分鐘'],[20,'20 分鐘'],[0,'不限']]);
+}
+function timedTable(rows,me,full){
+  return `<table class="t"><tr><th>名次</th><th>姓名</th><th>進度</th>${full?'<th>答錯</th>':''}<th>用時（含罰）</th><th></th></tr>
+  ${rows.map((r,i)=>`<tr class="${r.id===me?'me':''}"><td class="rk">${i+1}</td><td>${esc(r.name)}</td>
+    <td><div style="display:flex;gap:8px;align-items:center"><div class="bar" style="flex:1"><i style="width:${r.solved/r.N*100}%"></i></div><span style="font-size:13px">${r.solved}/${r.N}</span></div></td>
+    ${full?`<td>${r.wrong?`<span class="pen">${r.wrong} 次</span>`:'0'}</td>`:''}
+    <td style="font-variant-numeric:tabular-nums">${fmt1(r.liveTime)}</td>
+    <td>${r.finished?'<span class="tag ok">完成</span>':'<span class="tag run">作答中</span>'}</td></tr>`).join('')}</table>`;
+}
+function pokerTotalTable(room,me){
+  const rows=sortedPlayers(room).sort((a,b)=>(b.pts||0)-(a.pts||0));
+  let prev=null, rank=0;
+  return `<table class="t"><tr><th>名次</th><th>姓名</th><th>總分</th></tr>${rows.map((p,i)=>{ if((p.pts||0)!==prev){ rank=i+1; prev=p.pts||0; } return `<tr class="${p.id===me?'me':''}"><td class="rk">${rank}</td><td>${esc(p.name)}</td><td>${p.pts||0}</td></tr>`; }).join('')}</table>`;
+}
+
+/* ---------------- 主持邏輯（只在老師的裝置執行） ---------------- */
+async function startGame(code,room){
+  const t=now(), upd={};
+  const seed=Math.floor(Math.random()*1e9);
+  upd[`rooms/${code}/seed`]=seed;
+  upd[`rooms/${code}/status`]='playing';
+  upd[`rooms/${code}/startAt`]=t+COUNTDOWN_MS;
+  upd[`rooms/${code}/endedAt`]=null;
+  for(const id of Object.keys(room.players||{})) for(const k of ['solved','wrong','lastAt','finishAt','pts']) upd[`rooms/${code}/players/${id}/${k}`]=null;
+  upd[`rooms/${code}/poker`]= room.game==='poker'?{round:1,phase:'memo',phaseAt:t+COUNTDOWN_MS}:null;
+  await DB.update(upd);
+}
+async function resetRoom(code,room){
+  const upd={[`rooms/${code}/status`]:'lobby',[`rooms/${code}/poker`]:null,[`rooms/${code}/startAt`]:null,[`rooms/${code}/endedAt`]:null};
+  for(const id of Object.keys(room.players||{})) for(const k of ['solved','wrong','lastAt','finishAt','pts']) upd[`rooms/${code}/players/${id}/${k}`]=null;
+  await DB.update(upd);
+}
+let tickBusy=false;
+async function hostTick(code,room){
+  if(tickBusy||room.status!=='playing') return;
+  tickBusy=true;
+  try{
+    const t=now(), s=room.settings;
+    if(GAMES[room.game].timed){
+      const ps=Object.values(room.players||{});
+      const deadline=s.limit?room.startAt+s.limit*60000:Infinity;
+      if(t>=room.startAt&&((ps.length&&ps.every(p=>p.finishAt))||t>=deadline))
+        await DB.update({[`rooms/${code}/status`]:'ended',[`rooms/${code}/endedAt`]:Math.min(t,deadline)});
+    }else{
+      const P=room.poker;
+      if(P.phase==='memo'&&t>=P.phaseAt+s.memo*1000) await DB.update({[`rooms/${code}/poker/phase`]:'pick',[`rooms/${code}/poker/phaseAt`]:t});
+      else if(P.phase==='pick'){
+        const picks=(P.picks&&P.picks['r'+P.round])||{}, ids=Object.keys(room.players||{});
+        if(t>=P.phaseAt+POKER_PICK_MS||(ids.length&&ids.every(id=>picks[id]))) await pokerReveal(code,room);
+      }else if(P.phase==='reveal'&&t>=P.phaseAt+POKER_REVEAL_AUTO_MS) await pokerNext(code,room);
+    }
+  }finally{ tickBusy=false; }
+}
+async function pokerReveal(code,room){
+  const res=pokerScore(room), P=room.poker, upd={};
+  upd[`rooms/${code}/poker/results/r${P.round}`]=res;
+  upd[`rooms/${code}/poker/phase`]='reveal';
+  upd[`rooms/${code}/poker/phaseAt`]=now();
+  for(const [id,r] of Object.entries(res)) upd[`rooms/${code}/players/${id}/pts`]=((room.players[id]&&room.players[id].pts)||0)+r.pts;
+  await DB.update(upd);
+}
+async function pokerNext(code,room){
+  const P=room.poker, s=room.settings;
+  if(P.phase!=='reveal') return;
+  if(P.round>=s.rounds) return DB.update({[`rooms/${code}/status`]:'ended',[`rooms/${code}/endedAt`]:now()});
+  await DB.update({[`rooms/${code}/poker/round`]:P.round+1,[`rooms/${code}/poker/phase`]:'memo',[`rooms/${code}/poker/phaseAt`]:now()+1500});
+}
+
+/* ---------------- 學生端 ---------------- */
+function playView(code){
+  const me=pid();
+  let room=null, lastKey='', fbTimer=null, pokerSel=[];
+  app.innerHTML=`<div class="bigmsg muted">連線中…</div>`;
+  cleanups.push(DB.on(`rooms/${code}`,r=>{ room=r; render(true); }));
+  every(250,()=>room&&render(false));
+
+  function render(full){
+    if(!room||!room.createdAt){ app.innerHTML=`<div class="card center-card"><h2>找不到房間</h2><a class="btn" href="#/">回首頁</a></div>`; return; }
+    const p=room.players&&room.players[me];
+    if(!p){ app.innerHTML=`<div class="card center-card"><h2>你不在這個房間</h2><p class="muted">可能已被老師移出，或尚未加入。</p><a class="btn pri" href="#/join/${code}">重新加入</a></div>`; lastKey='out'; return; }
+    const t=now();
+    let key=room.status+'|'+room.game;
+    if(room.status==='playing'&&GAMES[room.game].timed){ key+= t<room.startAt?'|cd':'|q'+(p.solved||0)+(p.finishAt?'|done':'')+(isTimeUp()?'|up':''); }
+    if(room.game==='poker'&&room.poker){ const P=room.poker; key+='|'+P.round+'|'+P.phase+(P.phase==='memo'&&t<P.phaseAt?'|w':'')+(P.picks&&P.picks['r'+P.round]&&P.picks['r'+P.round][me]?'|sub':''); }
+    if(room.status==='lobby') key+='|'+JSON.stringify(room.settings)+Object.keys(room.players).length;
+    if(key!==lastKey){ lastKey=key; draw(p); } else if(full||true) live(p);
+  }
+  function isTimeUp(){ const s=room.settings; return s.limit&&now()>=room.startAt+s.limit*60000; }
+  function draw(p){
+    const g=GAMES[room.game], s=room.settings;
+    if(room.status==='lobby'){
+      const players=sortedPlayers(room);
+      app.innerHTML=`<div class="card center-card" style="max-width:640px">
+        <div class="phase">房間 ${code}</div><h2 style="margin:6px 0 4px">${esc(p.name)}，已加入！</h2><p class="muted" style="margin:0 0 16px">等待老師開始…</p>
+        <h3>${g.name}</h3>${rulesHTML(room.game,s)}
+        <div class="statline" style="margin-top:14px"><span class="muted">房間裡的人</span><span class="count">${players.length} / ${MAX_PLAYERS}</span></div>
+        <div class="chips">${players.map(x=>`<span class="chip ${x.id===me?'me':''}">${esc(x.name)}</span>`).join('')}</div></div>`;
+      return;
+    }
+    if(room.game==='poker') return drawPoker(p);
+    const t=now();
+    if(room.status==='playing'&&t<room.startAt){ app.innerHTML=`<div class="bigmsg"><p class="muted">${g.name} · 準備</p><div class="n" id="cd"></div></div>`; live(p); return; }
+    if(room.status==='ended'){
+      const rows=timedRows(room), myIdx=rows.findIndex(r=>r.id===me), mine=rows[myIdx];
+      app.innerHTML=`<div class="card center-card" style="max-width:640px;text-align:center">
+        <div class="phase">比賽結束</div><div class="done-ring" style="margin:10px 0">第 ${myIdx+1} 名</div>
+        <p class="muted">答對 ${mine.solved}/${mine.N} 題 · 答錯 ${mine.wrong} 次 · 用時 ${fmt1(mine.liveTime)}</p></div>
+        <div class="card" style="max-width:640px;margin:0 auto">${timedTable(rows,me,false)}</div>`;
+      return;
+    }
+    if(p.finishAt||isTimeUp()){
+      const pen=(p.wrong||0)*PENALTY_MS;
+      app.innerHTML=`<div class="card center-card" style="text-align:center">
+        <div class="phase">${p.finishAt?'全部完成！':'時間到'}</div>
+        <div class="done-ring" style="margin:12px 0">${p.finishAt?fmt1(p.finishAt-room.startAt+pen):`${p.solved||0}/${s.count}`}</div>
+        <p class="muted">${p.finishAt?`含罰秒 ${(p.wrong||0)*10} 秒`:'已答對的題數'}</p>
+        <p style="margin-top:22px">已完成 <b id="doneN"></b> 人，等待其他同學…</p></div>`;
+      live(p); return;
+    }
+    const qi=p.solved||0, q=QGEN[room.game](room.seed,qi,s.diff);
+    app.innerHTML=`<div class="card" style="max-width:640px;margin:0 auto">
+      <div class="statline"><div><span class="timer" id="tm"></span> <span class="pen" id="pn"></span></div><span class="count">已完成 <b id="doneN"></b> 人</span></div>
+      <div class="qhead"><b style="font-size:18px">第 ${qi+1} 題</b><span class="qnum">共 ${s.count} 題</span></div>
+      <div class="bar" style="margin-bottom:14px"><i style="width:${qi/s.count*100}%"></i></div>
+      ${QHTML[room.game](q)}
+      <div class="ansrow"><input class="t" id="ans" type="number" inputmode="numeric" placeholder="答案" autocomplete="off"><button class="btn pri" id="sb">送出</button></div>
+      <div class="feedback" id="fb"></div></div>`;
+    const inp=$('#ans'); inp.focus();
+    const submit=async()=>{
+      const v=inp.value.trim(); if(v==='') return;
+      const fb=$('#fb'); clearTimeout(fbTimer);
+      if(+v===q.answer){
+        const t2=now(), upd={[`rooms/${code}/players/${me}/solved`]:qi+1,[`rooms/${code}/players/${me}/lastAt`]:t2};
+        if(qi+1>=s.count) upd[`rooms/${code}/players/${me}/finishAt`]=t2;
+        $('#sb').disabled=true; fb.className='feedback ok'; fb.textContent='答對！';
+        await DB.update(upd);
+      }else{
+        fb.className='feedback bad'; fb.textContent='答錯了！+10 秒'; inp.value=''; inp.focus();
+        fbTimer=setTimeout(()=>{ fb.textContent=''; },1800);
+        await DB.update({[`rooms/${code}/players/${me}/wrong`]:(room.players[me].wrong||0)+1});
+      }
+    };
+    $('#sb').onclick=submit; inp.onkeydown=e=>{ if(e.key==='Enter') submit(); };
+    live(p);
+  }
+  function live(p){
+    const t=now(), s=room.settings;
+    const cd=$('#cd'); if(cd&&room.startAt) cd.textContent=Math.max(1,Math.ceil((room.startAt-t)/1000));
+    if(room.game==='poker') return livePoker(p);
+    const tm=$('#tm'); if(tm){ const pen=(p.wrong||0)*PENALTY_MS; tm.textContent=fmt(t-room.startAt+pen); const pn=$('#pn'); if(pn) pn.textContent=p.wrong?`（含罰 ${p.wrong*10} 秒）`:''; }
+    const dn=$('#doneN'); if(dn){ const ps=Object.values(room.players||{}); dn.textContent=`${ps.filter(x=>x.finishAt).length} / ${ps.length}`; }
+  }
+  function drawPoker(p){
+    const P=room.poker||{}, s=room.settings, t=now();
+    if(room.status==='ended'){
+      app.innerHTML=`<div class="card center-card" style="max-width:640px"><div class="phase">比賽結束 · 總分 ${p.pts||0}</div><h2 style="margin:8px 0 12px">最終排名</h2>${pokerTotalTable(room,me)}</div>`; return;
+    }
+    const deal=pokerDeal(room.seed,P.round);
+    const head=`<div class="statline"><span class="phase">第 ${P.round} / ${s.rounds} 局 · 累計 ${p.pts||0} 分</span><span class="timer small" id="pt"></span></div>`;
+    if(P.phase==='memo'&&t<P.phaseAt){ app.innerHTML=`<div class="bigmsg"><p class="muted">記憶撲克 · 第 ${P.round} 局</p><div class="n" id="cd2"></div></div>`; livePoker(p); return; }
+    if(P.phase==='memo'){
+      app.innerHTML=`<div class="card" style="max-width:520px;margin:0 auto">${head}<h2 style="text-align:center">記住這 16 張牌！</h2><div class="cards">${deal.board.map((c,i)=>cardHTML(c,'',POS[i])).join('')}</div></div>`;
+      pokerSel=[]; livePoker(p); return;
+    }
+    if(P.phase==='pick'){
+      const mine=P.picks&&P.picks['r'+P.round]&&P.picks['r'+P.round][me];
+      app.innerHTML=`<div class="card" style="max-width:520px;margin:0 auto">${head}
+        <p style="text-align:center;margin:0">公共牌</p><div class="comm">${deal.comm.map(c=>cardHTML(c)).join('')}</div>
+        <p style="text-align:center;margin:6px 0 10px" class="muted">${mine?'已送出，等待其他同學…':'憑記憶選 2 個位置，組出最大的牌型'}</p>
+        <div class="cards">${deal.board.map((c,i)=>`<div class="pc back ${(mine?[mine.a,mine.b]:pokerSel).includes(i)?'sel':''}" data-i="${i}"><span>${POS[i]}</span></div>`).join('')}</div>
+        ${mine?'':`<button class="btn pri block" id="psb" ${pokerSel.length===2?'':'disabled'}>送出（已選 ${pokerSel.length}/2）</button>`}</div>`;
+      if(!mine){
+        app.querySelectorAll('[data-i]').forEach(el=>el.onclick=()=>{ const i=+el.dataset.i; pokerSel=pokerSel.includes(i)?pokerSel.filter(x=>x!==i):[...pokerSel,i].slice(-2); drawPoker(p); });
+        $('#psb').onclick=async()=>{ if(pokerSel.length!==2) return; $('#psb').disabled=true; await DB.update({[`rooms/${code}/poker/picks/r${P.round}/${me}`]:{a:pokerSel[0],b:pokerSel[1],at:now()}}); };
+      }
+      livePoker(p); return;
+    }
+    if(P.phase==='reveal'){
+      const res=(P.results&&P.results['r'+P.round])||{}, r=res[me];
+      const top=Object.entries(res).sort((a,b)=>a[1].rank-b[1].rank).slice(0,5);
+      app.innerHTML=`<div class="card" style="max-width:520px;margin:0 auto">${head}
+        <div style="text-align:center">${r?`<div class="done-ring">第 ${r.rank} 名</div><p>你的牌型：<b>${r.name}</b>　本局 +${r.pts} 分</p>`:`<h2>本局未送出</h2>`}</div>
+        <div class="comm">${deal.comm.map(c=>cardHTML(c)).join('')}</div>
+        <div class="cards" style="max-width:300px">${deal.board.map((c,i)=>cardHTML(c,r?([r.a,r.b].includes(i)?'hl':'dim'):'',POS[i])).join('')}</div>
+        <h3 style="margin-top:16px">本局前 5 名</h3>
+        <table class="t">${top.map(([id,x])=>`<tr class="${id===me?'me':''}"><td class="rk">${x.rank}</td><td>${esc(room.players[id]?.name||'')}</td><td>${x.name}</td></tr>`).join('')}</table></div>`;
+      return;
+    }
+  }
+  function livePoker(p){
+    const P=room.poker||{}, t=now(), pt=$('#pt');
+    const cd2=$('#cd2'); if(cd2) cd2.textContent=Math.max(1,Math.ceil((P.phaseAt-t)/1000));
+    if(!pt) return;
+    if(P.phase==='memo') pt.textContent=Math.max(0,Math.ceil((P.phaseAt+room.settings.memo*1000-t)/1000))+' 秒';
+    else if(P.phase==='pick') pt.textContent=Math.max(0,Math.ceil((P.phaseAt+POKER_PICK_MS-t)/1000))+' 秒';
+    else pt.textContent='';
+  }
+}
+
+/* ---------------- 啟動 ---------------- */
+(async()=>{
+  try{ DB=FIREBASE_CONFIG?await makeFirebase(FIREBASE_CONFIG):makeLocal(); }
+  catch(e){ app.innerHTML=`<div class="card center-card"><h2>無法連線</h2><p class="muted">${esc(e.message)}</p></div>`; return; }
+  const b=$('#modeBadge'); b.textContent=DB.mode==='local'?'本機測試模式':'● 已連線'; if(DB.mode==='local') b.classList.add('local');
+  window.__DB=DB;
+  route();
+})();
+</script>
+</body>
+</html>
