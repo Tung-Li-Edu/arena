@@ -165,7 +165,7 @@ const FIREBASE_CONFIG = {
   appId: "1:162524103301:web:79ccd10e7f8083dd3f5fec"
 };
 
-const APP_VERSION = '2026.12.08-6'; // 每次更新網站都要改，用來偵測老師與學生的網頁版本不一致
+const APP_VERSION = '2026.12.08-7'; // 每次更新網站都要改，用來偵測老師與學生的網頁版本不一致
 const MAX_PLAYERS = 20;
 const PENALTY_MS = 10000;          // 答錯罰 10 秒
 const POKER_PICK_MS = 60000;       // 記憶撲克：選牌時間
@@ -286,13 +286,13 @@ function topsVisible(h){
 }
 function genCount(rng,diff){
   if(diff==='easy'){ // 階梯形：越靠前越矮，全部看得到
-    const n=3,H=3;
+    const n=4,H=3;
     for(let t=0;t<50;t++){
       const h=[]; for(let x=0;x<n;x++){ h.push([]); for(let y=0;y<n;y++){ const cap=Math.min(x?h[x-1][y]:H, y?h[x][y-1]:H); let v=cap===0?0:ri(rng,Math.max(0,cap-2),cap); if(!x&&!y) v=H; h[x].push(v);} }
-      const total=h.flat().reduce((a,b)=>a+b,0); if(total>=6) return {type:'count',h,answer:total};
+      const total=h.flat().reduce((a,b)=>a+b,0); if(total>=12) return {type:'count',h,answer:total};
     }
   }
-  const C=diff==='hard'?{n:5,H:4,occ:4}:{n:4,H:4,occ:2};
+  const C=diff==='hard'?{n:6,H:5,occ:6,min:60}:{n:5,H:5,occ:3,min:38};
   let best=null;
   for(let t=0;t<30;t++){
     // 由後往前逐格決定高度：每放一根柱子，都確認所有柱子的頂面仍看得到
@@ -300,15 +300,16 @@ function genCount(rng,diff){
     const cells=[]; for(let x=0;x<n;x++)for(let y=0;y<n;y++) cells.push([x,y,rng()]);
     cells.sort((A,B)=>(A[0]+A[1])-(B[0]+B[1])||A[2]-B[2]);
     for(const [x,y] of cells){
-      const vals=[...Array(C.H)].map((_,i)=>i+1).sort(()=>rng()-.5);
+      // 偏好較高的柱子，方塊才會堆得多
+      const vals=[...Array(C.H)].map((_,i)=>i+1).sort(()=>rng()-.5); if(rng()<.65) vals.sort((p,q)=>q-p);
       if(rng()<.12) vals.unshift(0);
       let ok=false; for(const v of vals){ h[x][y]=v; if(topsVisible(h)){ ok=true; break; } }
       if(!ok) h[x][y]=0;
     }
     let occ=0; for(let x=0;x<n;x++)for(let y=0;y<n;y++){ const front=[[x+1,y],[x,y+1],[x+1,y+1]].some(([a,b])=>a<n&&b<n&&h[a][b]>h[x][y]); if(front&&h[x][y]>0) occ++; }
     const q={type:'count',h,answer:h.flat().reduce((a,b)=>a+b,0)};
-    if(occ>=C.occ) return q;
-    if(!best) best=q;
+    if(occ>=C.occ&&q.answer>=C.min) return q;
+    if(!best||q.answer>best.answer) best=q;
   }
   return best||genCount(rng,'easy');
 }
@@ -322,10 +323,12 @@ function genViews(rng,diff){
     if(f.some(v=>!v)||s.some(v=>!v)) continue;
     const mask=h.map(row=>row.map(v=>v>0));
     let mx=0; for(let r=0;r<C.n;r++)for(let c=0;c<C.n;c++) if(mask[r][c]) mx+=Math.min(f[c],s[r]);
-    const mn=minCubes(mask,f,s,C.n);
+    const {best:mn,bestH}=minCubes(mask,f,s,C.n);
     if(mx===mn) continue; // 最多與最少相同就太簡單
     const ask=rng()<.5?'max':'min';
-    return {type:'views',mask,f,s,ask,answer:ask==='max'?mx:mn};
+    // sol：答案對應的擺法（最多是唯一的；最少給其中一種）
+    const sol=ask==='max'?mask.map((row,r)=>row.map((m,c)=>m?Math.min(f[c],s[r]):0)):bestH;
+    return {type:'views',mask,f,s,ask,sol,answer:ask==='max'?mx:mn};
   }
   return genCount(rng,'normal');
 }
@@ -333,33 +336,80 @@ function genViews(rng,diff){
 function minCubes(mask,f,s,n){
   const colOpts=[...Array(n)].map((_,c)=>[...Array(n)].map((_,r)=>r).filter(r=>mask[r][c]&&s[r]>=f[c]));
   const rowOpts=[...Array(n)].map((_,r)=>[...Array(n)].map((_,c)=>c).filter(c=>mask[r][c]&&f[c]>=s[r]));
-  let best=Infinity;
+  let best=Infinity, bestH=null;
   const colPick=new Array(n), rowPick=new Array(n);
   const evalPick=()=>{ const d=mask.map(row=>row.map(()=>0));
     for(let c=0;c<n;c++) d[colPick[c]][c]=Math.max(d[colPick[c]][c],f[c]);
     for(let r=0;r<n;r++) d[r][rowPick[r]]=Math.max(d[r][rowPick[r]],s[r]);
     let sum=0; for(let r=0;r<n;r++)for(let c=0;c<n;c++) if(mask[r][c]){ if(d[r][c]>Math.min(f[c],s[r])) return; sum+=Math.max(1,d[r][c]); }
-    if(sum<best) best=sum; };
+    if(sum<best){ best=sum; bestH=d.map((row,r)=>row.map((v,c)=>mask[r][c]?Math.max(1,v):0)); } };
   const recR=r=>{ if(r===n) return evalPick(); for(const c of rowOpts[r]){ rowPick[r]=c; recR(r+1); } };
   const recC=c=>{ if(c===n) return recR(0); for(const r of colOpts[c]){ colPick[c]=r; recC(c+1); } };
   recC(0);
-  return best;
+  return {best,bestH};
 }
-function genPaint(rng,diff){
-  let a,b,c;
-  if(diff==='easy'){ a=b=c=ri(rng,3,4); }
-  else { do{ a=ri(rng,2,5); b=ri(rng,2,4); c=ri(rng,2,4); }while(a===b&&b===c); }
-  const bottom=diff!=='hard'; // 困難：放在桌上，底面沒塗
+// 每個小正方體被塗到幾面：沒有相鄰方塊的面就是外表；bottom=false 時底面（放在桌上）不塗
+function paintCounts(h,bottom){
+  const nx=h.length, ny=h[0].length, H=(x,y)=>x>=0&&y>=0&&x<nx&&y<ny?h[x][y]:0;
   const cnt=[0,0,0,0,0,0,0];
-  for(let i=0;i<a;i++)for(let j=0;j<b;j++)for(let k=0;k<c;k++){
-    const p=(i===0)+(i===a-1)+(j===0)+(j===b-1)+(k===c-1)+(bottom&&k===0);
+  for(let x=0;x<nx;x++)for(let y=0;y<ny;y++)for(let z=0;z<h[x][y];z++){
+    let p=(z===h[x][y]-1?1:0)+(z===0?(bottom?1:0):0);
+    for(const [a,b] of [[x-1,y],[x+1,y],[x,y-1],[x,y+1]]) if(H(a,b)<=z) p++;
     cnt[p]++;
   }
-  const ks=[0,1,2,3].filter(k=>cnt[k]>0);
-  const k=ks[Math.floor(rng()*ks.length)];
-  return {type:'paint',a,b,c,bottom,k,answer:cnt[k]};
+  return cnt;
 }
+// 所有有方塊的格子要相連
+function footConnected(h){
+  const nx=h.length, ny=h[0].length, cells=[]; for(let x=0;x<nx;x++)for(let y=0;y<ny;y++) if(h[x][y]) cells.push(x*ny+y);
+  if(!cells.length) return false;
+  const seen=new Set([cells[0]]), st=[cells[0]];
+  while(st.length){ const v=st.pop(), x=Math.floor(v/ny), y=v%ny; for(const [a,b] of [[x-1,y],[x+1,y],[x,y-1],[x,y+1]]) if(a>=0&&b>=0&&a<nx&&b<ny&&h[a][b]&&!seen.has(a*ny+b)){ seen.add(a*ny+b); st.push(a*ny+b); } }
+  return seen.size===cells.length;
+}
+// 不規則形體：L 形、階梯形、凹字形、後方加高塔
+function irrShape(rng,a,b,c){
+  const kinds=['L','stairs','notch','tower'];
+  for(let t=0;t<60;t++){
+    const kind=kinds[Math.floor(rng()*kinds.length)];
+    const h=Array.from({length:a},()=>Array(b).fill(c));
+    if(kind==='L'){ const p=ri(rng,1,a-2), q=ri(rng,1,b-2), low=rng()<.5?0:ri(rng,1,c-1);
+      for(let x=a-p;x<a;x++)for(let y=b-q;y<b;y++) h[x][y]=low; }
+    else if(kind==='stairs'){ const steps=Math.min(c,ri(rng,2,Math.min(4,a))), w=a/steps;
+      for(let x=0;x<a;x++)for(let y=0;y<b;y++) h[x][y]=Math.max(1,c-Math.floor(x/w)*Math.max(1,Math.floor(c/steps))); }
+    else if(kind==='notch'){ const p=ri(rng,1,a-2), q=ri(rng,1,Math.max(1,b-2)); if(b-1-q<1) continue; const y0=ri(rng,1,b-1-q);
+      for(let x=a-p;x<a;x++)for(let y=y0;y<y0+q;y++) h[x][y]=0; }
+    else { const base=ri(rng,1,c-1), p=ri(rng,1,Math.ceil(a/2)), q=ri(rng,1,Math.ceil(b/2));
+      for(let x=0;x<a;x++)for(let y=0;y<b;y++) h[x][y]=(x<p&&y<q)?c:base; }
+    if(!footConnected(h)||!topsVisible(h)) continue;
+    if(new Set(h.flat()).size<2) continue; // 要真的不規則
+    return {h,kind};
+  }
+  return null;
+}
+function genPaint(rng,diff){
+  // 簡單：小長方體；普通：放大長方體 或 小的不規則形體；困難：放大的不規則形體 或 大長方體（放桌上、底面不塗）
+  const bottom=diff!=='hard';
+  const box=(lo,hi)=>{ let a,b,c; do{ a=ri(rng,lo,hi); b=ri(rng,lo,hi); c=ri(rng,lo,hi); }while(a===b&&b===c&&lo!==hi&&rng()<.7); return {a,b,c}; };
+  let shape='box', a,b,c, h=null;
+  const irr=diff==='normal'?rng()<.5:diff==='hard'?rng()<.6:false;
+  if(irr){
+    const S=diff==='hard'?[5,7,3,5]:[3,5,2,4];
+    a=ri(rng,S[0],S[1]); b=ri(rng,S[0],S[1]); c=ri(rng,S[2],S[3]);
+    const r=irrShape(rng,a,b,c); if(r){ h=r.h; shape='irr'; }
+  }
+  if(!h){ ({a,b,c}=diff==='easy'?box(3,5):diff==='normal'?box(5,7):box(6,8)); h=Array.from({length:a},()=>Array(b).fill(c)); shape='box'; }
+  const cnt=paintCounts(h,bottom);
+  const ks=[0,1,2,3,4,5].filter(k=>cnt[k]>0);
+  const k=ks[Math.floor(rng()*ks.length)];
+  return {type:'paint',shape,h,a,b,c,bottom,k,answer:cnt[k]};
+}
+const cubeCache=new Map();
 function genCube(seed,i,diff,ctype){
+  const key=seed+'|'+i+'|'+diff+'|'+ctype; if(cubeCache.has(key)) return cubeCache.get(key);
+  const q=genCube0(seed,i,diff,ctype); cubeCache.set(key,q); return q;
+}
+function genCube0(seed,i,diff,ctype){
   const rng=seedRng(seed,i);
   const t=ctype&&ctype!=='mix'?ctype:['count','views','paint'][i%3];
   if(t==='views') return genViews(rng,diff);
@@ -372,8 +422,11 @@ function isoSVG(list,ext,colors){
   let floor='', body='';
   if(ext.floor) for(let x=0;x<ext.nx;x++)for(let y=0;y<ext.ny;y++) floor+=`<polygon points="${isoPts([[x,y,0],[x+1,y,0],[x+1,y+1,0],[x,y+1,0]])}" fill="none" stroke="#3b4a66" stroke-width="1"/>`;
   for(const c of list) body+=`<polygon points="${isoPts(faceR(...c))}" fill="${colors.r}" ${st}/><polygon points="${isoPts(faceL(...c))}" fill="${colors.l}" ${st}/><polygon points="${isoPts(faceTop(...c))}" fill="${colors.top}" ${st}/>`;
-  const A=ISO_A, minX=-ext.ny*A-6, maxX=ext.nx*A+6, minY=-ext.nz*A-6, maxY=(ext.nx+ext.ny)*A/2+6;
-  return `<svg class="cube-svg" viewBox="${minX} ${minY} ${maxX-minX} ${maxY-minY}" xmlns="http://www.w3.org/2000/svg">${floor}${body}</svg>`;
+  let lab='';
+  if(ext.labels){ const [fx,fy]=isoP(ext.nx/2,ext.ny+.8,0), [rx,ry]=isoP(ext.nx+.8,ext.ny/2,0);
+    lab=`<text x="${fx}" y="${fy+6}" text-anchor="middle" font-size="16" font-weight="700" fill="#93a1b8">前</text><text x="${rx}" y="${ry+6}" text-anchor="middle" font-size="16" font-weight="700" fill="#93a1b8">右</text>`; }
+  const A=ISO_A, pad=ext.labels?A:6, minX=-ext.ny*A-pad, maxX=ext.nx*A+pad, minY=-ext.nz*A-6, maxY=(ext.nx+ext.ny)*A/2+pad;
+  return `<svg class="cube-svg" viewBox="${minX} ${minY} ${maxX-minX} ${maxY-minY}" xmlns="http://www.w3.org/2000/svg">${floor}${body}${lab}</svg>`;
 }
 const WOOD={top:'var(--cube-top)',l:'var(--cube-l)',r:'var(--cube-r)',line:'var(--cube-line)'};
 const PAINT={top:'#f19a8c',l:'#d9604f',r:'#b2443a',line:'#5a1f17'};
@@ -393,9 +446,11 @@ function cubeHTML(q){
       <p class="muted" style="text-align:center;margin:0 0 12px;font-size:14px">用同樣大小的正方體堆成的形體，三視圖如上。<br>這個形體<b style="color:var(--gold);font-size:17px">${q.ask==='max'?'最多':'最少'}</b>有幾個方塊？</p>`;
   }
   if(q.type==='paint'){
-    const list=[]; for(let x=0;x<q.a;x++)for(let y=0;y<q.b;y++)for(let z=0;z<q.c;z++) list.push([x,y,z]);
-    return `<div class="qarea">${isoSVG(list,{nx:q.a,ny:q.b,nz:q.c},PAINT)}</div>
-      <p class="muted" style="text-align:center;margin:0 0 12px;font-size:14px">用小正方體堆成 ${q.a}×${q.b}×${q.c} 的長方體，${q.bottom?'把整個外表（含底面）都塗上顏色':'放在桌上，把<b style="color:var(--gold)">除了底面以外</b>的外表都塗上顏色'}。<br>恰好有 <b style="color:var(--gold);font-size:17px">${q.k}</b> 面被塗到的小正方體有幾個？</p>`;
+    const h=q.h||Array.from({length:q.a},()=>Array(q.b).fill(q.c)), list=[];
+    for(let x=0;x<h.length;x++)for(let y=0;y<h[0].length;y++)for(let z=0;z<h[x][y];z++) list.push([x,y,z]);
+    const what=q.shape==='irr'?'如圖的形體（看不到的地方也一路堆到底，沒有中空）':`${q.a}×${q.b}×${q.c} 的長方體`;
+    return `<div class="qarea">${isoSVG(list,{nx:h.length,ny:h[0].length,nz:Math.max(...h.flat())},PAINT)}</div>
+      <p class="muted" style="text-align:center;margin:0 0 12px;font-size:14px">用小正方體堆成${what}，${q.bottom?'把整個外表（含底面）都塗上顏色':'放在桌上，把<b style="color:var(--gold)">除了底面以外</b>的外表都塗上顏色'}。<br>恰好有 <b style="color:var(--gold);font-size:17px">${q.k}</b> 面被塗到的小正方體有幾個？</p>`;
   }
   const n=q.h.length, list=[]; for(let x=0;x<n;x++)for(let y=0;y<n;y++)for(let z=0;z<q.h[x][y];z++) list.push([x,y,z]);
   return `<div class="qarea">${isoSVG(list,{nx:n,ny:n,nz:Math.max(1,...q.h.flat()),floor:true},WOOD)}</div><p class="muted" style="text-align:center;margin:0 0 12px;font-size:14px">共有幾個方塊？看不到的地方也一路堆到底，沒有中空。</p>`;
@@ -539,11 +594,17 @@ function rectList(q){ const n=q.grid.length, list=[];
   for(let r1=0;r1<n;r1++)for(let r2=r1;r2<n;r2++)for(let c1=0;c1<n;c1++)for(let c2=c1;c2<n;c2++){ let t=0; for(let r=r1;r<=r2;r++)for(let c=c1;c<=c2;c++) t+=q.grid[r][c]; if(t===q.target) list.push([r1,r2,c1,c2]); }
   return list; }
 const rectStepper=`<div class="toolbar" style="justify-content:center"><button class="btn small" data-prev>上一個</button><span class="rv" style="min-width:150px;text-align:center">點「下一個」逐一框出</span><button class="btn small" data-next>下一個</button></div>`;
+// 三視圖答案：畫出對應的立體擺法（x＝左到右、y＝後到前）
+function viewsAnsHTML(q){
+  if(q.type!=='views'||!q.sol) return '';
+  const n=q.sol.length, list=[]; for(let r=0;r<n;r++)for(let c=0;c<n;c++)for(let z=0;z<q.sol[r][c];z++) list.push([c,r,z]);
+  return `<p class="muted" style="text-align:center;margin:10px 0 0;font-size:14px">${q.ask==='max'?'最多時的擺法（唯一）':'最少時的其中一種擺法'}：</p><div class="qarea">${isoSVG(list,{nx:n,ny:n,nz:Math.max(...q.f,...q.s),floor:true,labels:true},WOOD)}</div>`;
+}
 function reviewHTML(q){
   if(q.type==='fence'){ const g=fenceGeo(q.n), st=new Int8Array(g.E); q.sol.forEach(e=>st[e]=1);
     return `<div class="qarea">${fenceSVG(q,st,false)}</div><p class="ansline">紅線就是唯一的答案圈</p>`; }
   if(q.grid) return `${rectHTML(q)}<p class="ansline">答案：<b>${q.answer}</b> 個長方形</p>${rectStepper}`;
-  return `${cubeHTML(q)}<p class="ansline">答案：<b>${q.answer}</b>${q.type==='views'?`（${q.ask==='max'?'最多':'最少'}）`:''}</p>`;
+  return `${cubeHTML(q)}<p class="ansline">答案：<b>${q.answer}</b>${q.type==='views'?`（${q.ask==='max'?'最多':'最少'}）`:''}</p>${viewsAnsHTML(q)}`;
 }
 // 數長方形：逐一框出符合的長方形，並寫出算式
 function bindReview(el,q){
@@ -731,7 +792,7 @@ function rulesHTML(game,s){
     ${(s.ctype||'mix')==='mix'?'<li>題型輪流出：<b>數方塊、三視圖、塗色方塊</b>。</li>':''}
     ${['mix','count'].includes(s.ctype||'mix')?'<li><b>數方塊</b>：看立體圖數出方塊總數。看不到的地方也一路堆到地面，沒有中空。</li>':''}
     ${['mix','views'].includes(s.ctype||'mix')?'<li><b>三視圖</b>：只看正視、右視、俯視圖，判斷形體<b>最多或最少</b>有幾個方塊。</li>':''}
-    ${['mix','paint'].includes(s.ctype||'mix')?'<li><b>塗色方塊</b>：長方體外表塗色後，數出恰好幾面被塗到的小正方體有幾個。</li>':''}
+    ${['mix','paint'].includes(s.ctype||'mix')?'<li><b>塗色方塊</b>：長方體或不規則形體外表塗色後，數出恰好幾面被塗到的小正方體有幾個。</li>':''}
     <li>共 ${s.count} 題，答錯<b>罰 10 秒</b>，可以重答。每題限時 ${fmtLimit(s)}，超時或按「放棄這題」，這題以滿額限時計入用時。</li>
     <li>先比答對題數，再比總用時（含罰秒）。${s.limit?`時間上限 ${s.limit} 分鐘。`:''}</li></ul>`;
   if(game==='fence') return `<ul class="rules">
@@ -828,7 +889,7 @@ function hostView(code){
     const s=room.settings, ended=room.status==='ended', review=ended&&room.game==='rect';
     const qs=[...Array(s.count)].map((_,i)=>QGEN[room.game](room.seed,i,s.diff,s.ctype||'mix'));
     el.innerHTML=`<h3>題目與答案${review?'（點開題目，可逐一框出長方形）':''}</h3>${ended?'':'<p class="muted" style="margin:-4px 0 8px;font-size:13px">只在老師畫面顯示；按「投影模式」時會隱藏。</p>'}`
-      +qs.map((q,i)=>`<details class="qd" data-i="${i}"><summary>第 ${i+1} 題　${q.type==='fence'?'<b>點開看答案圈</b>':`答案：<b>${q.answer}</b>`}${q.type==='views'?`（${q.ask==='max'?'最多':'最少'}）`:''}</summary><div class="qbody">${QHTML[room.game](q)}
+      +qs.map((q,i)=>`<details class="qd" data-i="${i}"><summary>第 ${i+1} 題　${q.type==='fence'?'<b>點開看答案圈</b>':`答案：<b>${q.answer}</b>`}${q.type==='views'?`（${q.ask==='max'?'最多':'最少'}）`:''}</summary><div class="qbody">${QHTML[room.game](q)}${room.game==='cube'?viewsAnsHTML(q):''}
         ${review?rectStepper:''}</div></details>`).join('');
     if(!review) return;
     el.querySelectorAll('details.qd').forEach(d=>bindReview(d,qs[+d.dataset.i]));
@@ -1025,7 +1086,7 @@ function practiceView(){
     const skip=(timeout)=>{ if(curQ!==qi) return; curQ=-1; const t=Date.now(); skipPen+=timeout?0:Math.max(0,qStart+lim-t); skipped++; showReview(timeout?'timeout':'skip'); };
     // 機器人：依遊戲與難度估計每題用時，再依強度調整；可能答錯被罰秒
     const bot=cfg.bot!=='none'?BOT[cfg.bot]:null, botCum=[];
-    if(bot){ const base={rect:{easy:25,normal:45,hard:70},cube:{easy:18,normal:35,hard:55},fence:{easy:80,normal:150,hard:360}}[cfg.game][cfg.diff]*1000, br=seedRng(cfg.seed,777); let c=0;
+    if(bot){ const base={rect:{easy:25,normal:45,hard:70},cube:{easy:25,normal:45,hard:70},fence:{easy:80,normal:150,hard:360}}[cfg.game][cfg.diff]*1000, br=seedRng(cfg.seed,777); let c=0;
       for(let i=0;i<cfg.count;i++){ c+=base*bot.f*(0.7+0.6*br()); if(br()<bot.w) c+=PENALTY_MS; botCum.push(c); } }
     const botText=()=>{ if(!bot||!start) return ''; const el=elapsed(), k=botCum.filter(t=>t<=el).length; return k>=cfg.count?`🤖 ${bot.name}：已完成（${fmt1(botCum[cfg.count-1])}）`:`🤖 ${bot.name}：第 ${k+1} / ${cfg.count} 題`; };
     countdown(()=>{ start=Date.now(); ask(); });
