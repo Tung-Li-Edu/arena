@@ -122,6 +122,8 @@ table.t tr.me td{background:#2a2516}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .banner{background:#2a2516;border:1px solid #6b5330;color:var(--gold);padding:10px 14px;border-radius:12px;font-size:14px;margin-bottom:14px}
 .hidden{display:none!important}
+.qleft{font-size:14px;font-weight:600;color:var(--muted);margin-left:6px}
+.qleft.urgent{color:var(--bad)}
 .fence-svg{width:min(92vw,400px);height:auto;display:block;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .qd .fence-svg{width:min(42vw,260px)}
 .qd{border-top:1px solid var(--line);padding:10px 0}
@@ -161,7 +163,7 @@ const FIREBASE_CONFIG = {
   appId: "1:162524103301:web:79ccd10e7f8083dd3f5fec"
 };
 
-const APP_VERSION = '2026.12.08-3'; // 每次更新網站都要改，用來偵測老師與學生的網頁版本不一致
+const APP_VERSION = '2026.12.08-4'; // 每次更新網站都要改，用來偵測老師與學生的網頁版本不一致
 const MAX_PLAYERS = 20;
 const PENALTY_MS = 10000;          // 答錯罰 10 秒
 const POKER_PICK_MS = 60000;       // 記憶撲克：選牌時間
@@ -175,7 +177,9 @@ const GAMES = {
   poker:{ name:'記憶撲克', desc:'記住 16 張牌，組出最大牌型', timed:false },
 };
 const DIFF_NAME = { easy:'簡單', normal:'普通', hard:'困難' };
-const DEFAULT_SETTINGS = { count:5, diff:'normal', limit:10, rounds:5, memo:20, ctype:'mix' };
+const DEFAULT_SETTINGS = { count:5, diff:'normal', limit:10, rounds:5, memo:20, ctype:'mix', qlimit:90 };
+const QLIMIT_DEFAULT = { rect:90, cube:60, fence:180 }; // 每題限時（秒）的預設值
+const QLIMIT_OPTS = [[30,'30 秒'],[60,'1 分鐘'],[90,'1.5 分鐘'],[120,'2 分鐘'],[180,'3 分鐘'],[300,'5 分鐘']];
 
 /* ---------------- 資料庫：Firebase 或本機測試 ---------------- */
 function makeLocal(){
@@ -605,11 +609,12 @@ function timedRows(room){
   const deadline=s.limit?start+s.limit*60000:Infinity;
   const tnow=room.status==='ended'?(room.endedAt||now()):now();
   return sortedPlayers(room).map(p=>{
-    const solved=p.solved||0, wrong=p.wrong||0, pen=wrong*PENALTY_MS;
+    // pen = 答錯罰秒 + 放棄/超時時補足到該題限時的時間
+    const solved=p.solved||0, wrong=p.wrong||0, skipped=p.skipped||0, qi=p.qi??solved, pen=wrong*PENALTY_MS+(p.skipPen||0);
     const finished=!!p.finishAt;
     const rankTime=((p.finishAt||p.lastAt||start)-start)+pen;
     const liveTime=finished?(p.finishAt-start+pen):(Math.min(tnow,deadline)-start+pen);
-    return {...p,solved,wrong,pen,finished,rankTime,liveTime,N};
+    return {...p,solved,wrong,skipped,qi,pen,finished,rankTime,liveTime,N};
   }).sort((a,b)=>b.solved-a.solved||a.rankTime-b.rankTime);
 }
 
@@ -692,19 +697,19 @@ function rulesHTML(game,s){
   if(game==='rect') return `<ul class="rules">
     <li>畫面出現一個數字方格和一個<b>目標數字</b>。</li>
     <li>數出「格子內數字總和<b>剛好等於</b>目標」的長方形有幾個（單一格、包含空格都算）。</li>
-    <li>共 ${s.count} 題，答錯<b>罰 10 秒</b>，可以重答，答對才進下一題。</li>
+    <li>共 ${s.count} 題，答錯<b>罰 10 秒</b>，可以重答。每題限時 ${fmtLimit(s)}，超時或按「放棄這題」，這題以滿額限時計入用時。</li>
     <li>先比答對題數，再比總用時（含罰秒）。${s.limit?`時間上限 ${s.limit} 分鐘。`:''}</li></ul>`;
   if(game==='cube') return `<ul class="rules">
     ${(s.ctype||'mix')==='mix'?'<li>題型輪流出：<b>數方塊、三視圖、塗色方塊</b>。</li>':''}
     ${['mix','count'].includes(s.ctype||'mix')?'<li><b>數方塊</b>：看立體圖數出方塊總數。看不到的地方也一路堆到地面，沒有中空。</li>':''}
     ${['mix','views'].includes(s.ctype||'mix')?'<li><b>三視圖</b>：只看正視、右視、俯視圖，判斷形體<b>最多或最少</b>有幾個方塊。</li>':''}
     ${['mix','paint'].includes(s.ctype||'mix')?'<li><b>塗色方塊</b>：長方體外表塗色後，數出恰好幾面被塗到的小正方體有幾個。</li>':''}
-    <li>共 ${s.count} 題，答錯<b>罰 10 秒</b>，可以重答，答對才進下一題。</li>
+    <li>共 ${s.count} 題，答錯<b>罰 10 秒</b>，可以重答。每題限時 ${fmtLimit(s)}，超時或按「放棄這題」，這題以滿額限時計入用時。</li>
     <li>先比答對題數，再比總用時（含罰秒）。${s.limit?`時間上限 ${s.limit} 分鐘。`:''}</li></ul>`;
   if(game==='fence') return `<ul class="rules">
     <li>點兩點之間畫線，把線連成<b>一整圈</b>封閉的籬笆（不能分岔、不能交叉、只有一圈）。</li>
     <li>格子裡的數字＝這一格四周被畫了幾條線；沒有數字的格子不限。</li>
-    <li>每題只有唯一答案。共 ${s.count} 題，送出答錯<b>罰 10 秒</b>，可繼續修改。</li>
+    <li>每題只有唯一答案。共 ${s.count} 題，送出答錯<b>罰 10 秒</b>，可繼續修改。每題限時 ${fmtLimit(s)}，超時或放棄以滿額限時計入。</li>
     <li>先比答對題數，再比總用時（含罰秒）。${s.limit?`時間上限 ${s.limit} 分鐘。`:''}</li></ul>`;
   return `<ul class="rules">
     <li>16 張牌會公開 <b>${s.memo} 秒</b>，請記住它們的位置。</li>
@@ -762,6 +767,7 @@ function hostView(code){
       app.querySelectorAll('[data-kick]').forEach(b=>b.onclick=()=>DB.update({[`rooms/${code}/players/${b.dataset.kick}`]:null}));
       app.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{ const g=b.dataset.g, c=room.settings.count, upd={[`rooms/${code}/game`]:g};
         if(g==='fence'&&room.game!=='fence') upd[`rooms/${code}/settings/count`]=2;
+        if(QLIMIT_DEFAULT[g]&&g!==room.game) upd[`rooms/${code}/settings/qlimit`]=QLIMIT_DEFAULT[g];
         if(g!=='fence'&&room.game==='fence'&&c<3) upd[`rooms/${code}/settings/count`]=5;
         DB.update(upd); });
       app.querySelectorAll('select[data-s]').forEach(el=>el.onchange=()=>{ const v=el.value; DB.update({[`rooms/${code}/settings/${el.dataset.s}`]:isNaN(+v)?v:+v}); el.blur(); });
@@ -864,13 +870,14 @@ function settingsHTML(game,s,control){
   return (game==='cube'?sel('ctype','題型',[['mix','綜合（輪流出）'],['count','數方塊'],['views','三視圖最多／最少'],['paint','塗色方塊']]):'')
     +sel('count','題數',(game==='fence'?[1,2,3,4,5]:[3,4,5,6,7,8,9,10]).map(n=>[n,n+' 題']))
     +sel('diff','難度',[['easy','簡單'],['normal','普通'],['hard','困難']])
-    +sel('limit','時間上限',[[3,'3 分鐘'],[5,'5 分鐘'],[10,'10 分鐘'],[15,'15 分鐘'],[20,'20 分鐘'],[0,'不限']]);
+    +sel('qlimit','每題限時',QLIMIT_OPTS)
+    +sel('limit','整場上限',[[3,'3 分鐘'],[5,'5 分鐘'],[10,'10 分鐘'],[15,'15 分鐘'],[20,'20 分鐘'],[0,'不限']]);
 }
 function timedTable(rows,me,full){
-  return `<table class="t"><tr><th>名次</th><th>姓名</th><th>進度</th>${full?'<th>答錯</th>':''}<th>用時（含罰）</th><th></th></tr>
+  return `<table class="t"><tr><th>名次</th><th>姓名</th><th>進度</th>${full?'<th>答錯／放棄</th>':''}<th>用時（含罰）</th><th></th></tr>
   ${rows.map((r,i)=>`<tr class="${r.id===me?'me':''}"><td class="rk">${i+1}</td><td>${esc(r.name)}</td>
-    <td><div style="display:flex;gap:8px;align-items:center"><div class="bar" style="flex:1"><i style="width:${r.solved/r.N*100}%"></i></div><span style="font-size:13px">${r.solved}/${r.N}</span></div></td>
-    ${full?`<td>${r.wrong?`<span class="pen">${r.wrong} 次</span>`:'0'}</td>`:''}
+    <td><div style="display:flex;gap:8px;align-items:center"><div class="bar" style="flex:1"><i style="width:${r.qi/r.N*100}%"></i></div><span style="font-size:13px" title="答對／總題數">${r.solved}/${r.N}</span></div></td>
+    ${full?`<td>${r.wrong?`<span class="pen">${r.wrong} 次</span>`:'0'}${r.skipped?`<br><span class="muted" style="font-size:12px">放棄 ${r.skipped} 題</span>`:''}</td>`:''}
     <td style="font-variant-numeric:tabular-nums">${fmt1(r.liveTime)}</td>
     <td>${r.finished?'<span class="tag ok">完成</span>':'<span class="tag run">作答中</span>'}</td></tr>`).join('')}</table>`;
 }
@@ -880,6 +887,8 @@ function pokerTotalTable(room,me){
   return `<table class="t"><tr><th>名次</th><th>姓名</th><th>總分</th></tr>${rows.map((p,i)=>{ if((p.pts||0)!==prev){ rank=i+1; prev=p.pts||0; } return `<tr class="${p.id===me?'me':''}"><td class="rk">${rank}</td><td>${esc(p.name)}</td><td>${p.pts||0}</td></tr>`; }).join('')}</table>`;
 }
 
+const qLimitMs=s=>(s.qlimit||QLIMIT_DEFAULT.rect)*1000;
+const fmtLimit=s=>{ const v=s.qlimit||90; return v%60?(v<60?v+' 秒':(v/60)+' 分鐘'):(v/60)+' 分鐘'; };
 /* ---------------- 版本檢查 ---------------- */
 function checkVersion(room){
   const bar=$('#verBar'); if(!bar) return;
@@ -898,13 +907,13 @@ async function startGame(code,room){
   upd[`rooms/${code}/status`]='playing';
   upd[`rooms/${code}/startAt`]=t+COUNTDOWN_MS;
   upd[`rooms/${code}/endedAt`]=null;
-  for(const id of Object.keys(room.players||{})) for(const k of ['solved','wrong','lastAt','finishAt','pts']) upd[`rooms/${code}/players/${id}/${k}`]=null;
+  for(const id of Object.keys(room.players||{})) for(const k of ['solved','qi','skipped','skipPen','wrong','lastAt','finishAt','pts']) upd[`rooms/${code}/players/${id}/${k}`]=null;
   upd[`rooms/${code}/poker`]= room.game==='poker'?{round:1,phase:'memo',phaseAt:t+COUNTDOWN_MS}:null;
   await DB.update(upd);
 }
 async function resetRoom(code,room){
   const upd={[`rooms/${code}/status`]:'lobby',[`rooms/${code}/poker`]:null,[`rooms/${code}/startAt`]:null,[`rooms/${code}/endedAt`]:null};
-  for(const id of Object.keys(room.players||{})) for(const k of ['solved','wrong','lastAt','finishAt','pts']) upd[`rooms/${code}/players/${id}/${k}`]=null;
+  for(const id of Object.keys(room.players||{})) for(const k of ['solved','qi','skipped','skipPen','wrong','lastAt','finishAt','pts']) upd[`rooms/${code}/players/${id}/${k}`]=null;
   await DB.update(upd);
 }
 let tickBusy=false;
@@ -949,6 +958,7 @@ function practiceView(){
   let cfg={game:'rect',...DEFAULT_SETTINGS,count:5,limit:0,rounds:3,...saved};
   if(![10,15,20].includes(cfg.memo)) cfg.memo=20;
   if(!cfg.bot) cfg.bot='mid';
+  if(!cfg.qlimit) cfg.qlimit=QLIMIT_DEFAULT[cfg.game]||90;
   const BOT={easy:{name:'新手',f:1.6,w:.3,mem:.45},mid:{name:'高手',f:1,w:.15,mem:.7},hard:{name:'大師',f:.6,w:.05,mem:.9}};
   const botSel=()=>sel2('bot','機器人對手',[['none','不要對手'],['easy','🤖 新手'],['mid','🤖 高手'],['hard','🤖 大師']]);
   const bestKey=c=>c.game==='poker'?`tlarena_best_poker_${c.rounds}_${c.memo}`:`tlarena_best_${c.game}_${c.game==='cube'?(c.ctype||'mix'):''}_${c.diff}_${c.count}`;
@@ -969,17 +979,18 @@ function practiceView(){
       <button class="btn pri block" id="go">開始練習</button></div>`;
     app.querySelectorAll('[data-g]').forEach(el=>el.onclick=()=>{ const prevG=cfg.game; cfg.game=el.dataset.g;
       if(cfg.game==='fence'&&prevG!=='fence') cfg.count=2; else if(prevG==='fence'&&cfg.game!=='fence') cfg.count=5;
+      if(QLIMIT_DEFAULT[cfg.game]&&prevG!==cfg.game) cfg.qlimit=QLIMIT_DEFAULT[cfg.game];
       save(); setup(); });
     app.querySelectorAll('select[data-s]').forEach(el=>el.onchange=()=>{ const v=el.value; cfg[el.dataset.s]=isNaN(+v)?v:+v; save(); setup(); });
     $('#go').onclick=()=>{ cfg.seed=Math.floor(Math.random()*1e9); cfg.game==='poker'?pokerRun():timedRun(); };
   }
-  function save(){ try{ localStorage.setItem('tlarena_prac_cfg',JSON.stringify({game:cfg.game,count:cfg.count,diff:cfg.diff,ctype:cfg.ctype,rounds:cfg.rounds,memo:cfg.memo,bot:cfg.bot})); }catch{} }
+  function save(){ try{ localStorage.setItem('tlarena_prac_cfg',JSON.stringify({game:cfg.game,count:cfg.count,diff:cfg.diff,ctype:cfg.ctype,rounds:cfg.rounds,memo:cfg.memo,bot:cfg.bot,qlimit:cfg.qlimit})); }catch{} }
   function sel2(k,label,opts){ return `<div><label class="f" style="margin-top:0">${label}</label><select data-s="${k}">${opts.map(([v,t])=>`<option value="${v}" ${String(cfg[k])===String(v)?'selected':''}>${t}</option>`).join('')}</select></div>`; }
   function practiceSettings(){
     const sel=sel2;
     if(cfg.game==='poker') return sel('rounds','局數',[[3,'3 局'],[5,'5 局'],[10,'10 局']])+sel('memo','記憶時間',[[10,'10 秒'],[15,'15 秒'],[20,'20 秒']])+botSel();
     return (cfg.game==='cube'?sel('ctype','題型',[['mix','綜合（輪流出）'],['count','數方塊'],['views','三視圖最多／最少'],['paint','塗色方塊']]):'')
-      +sel('count','題數',(cfg.game==='fence'?[1,2,3,4,5]:[3,5,8,10]).map(n=>[n,n+' 題']))+sel('diff','難度',[['easy','簡單'],['normal','普通'],['hard','困難']])+botSel();
+      +sel('count','題數',(cfg.game==='fence'?[1,2,3,4,5]:[3,5,8,10]).map(n=>[n,n+' 題']))+sel('diff','難度',[['easy','簡單'],['normal','普通'],['hard','困難']])+sel('qlimit','每題限時',QLIMIT_OPTS)+botSel();
   }
   function countdown(then){
     const end=Date.now()+COUNTDOWN_MS;
@@ -987,38 +998,43 @@ function practiceView(){
     const t=setInterval(()=>{ const left=end-Date.now(); if(left<=0){ clearInterval(t); then(); } else { const el=$('#cd'); if(el) el.textContent=Math.ceil(left/1000); } },100); timers.push(t);
   }
   function timedRun(){
-    let qi=0, wrong=0, start=0;
+    let qi=0, wrong=0, start=0, qStart=0, skipPen=0, skipped=0, solvedN=0, curQ=-1;
+    const lim=cfg.qlimit*1000;
+    // 放棄或超時：這題不算答對，用時補足到該題限時
+    const skip=(timeout)=>{ if(curQ!==qi) return; curQ=-1; const t=Date.now(); skipPen+=timeout?0:Math.max(0,qStart+lim-t); skipped++; qi++; ask(); };
     // 機器人：依遊戲與難度估計每題用時，再依強度調整；可能答錯被罰秒
     const bot=cfg.bot!=='none'?BOT[cfg.bot]:null, botCum=[];
     if(bot){ const base={rect:{easy:25,normal:45,hard:70},cube:{easy:18,normal:35,hard:55},fence:{easy:50,normal:110,hard:200}}[cfg.game][cfg.diff]*1000, br=seedRng(cfg.seed,777); let c=0;
       for(let i=0;i<cfg.count;i++){ c+=base*bot.f*(0.7+0.6*br()); if(br()<bot.w) c+=PENALTY_MS; botCum.push(c); } }
     const botText=()=>{ if(!bot||!start) return ''; const el=Date.now()-start, k=botCum.filter(t=>t<=el).length; return k>=cfg.count?`🤖 ${bot.name}：已完成（${fmt1(botCum[cfg.count-1])}）`:`🤖 ${bot.name}：第 ${k+1} / ${cfg.count} 題`; };
     countdown(()=>{ start=Date.now(); ask(); });
-    const tick=setInterval(()=>{ const tm=$('#tm'); if(tm&&start) tm.textContent=fmt(Date.now()-start+wrong*PENALTY_MS); const bl=$('#botl'); if(bl) bl.textContent=botText(); },250); timers.push(tick);
+    const tick=setInterval(()=>{ const t=Date.now(); const tm=$('#tm'); if(tm&&start) tm.textContent=fmt(t-start+wrong*PENALTY_MS+skipPen); const bl=$('#botl'); if(bl) bl.textContent=botText();
+      const ql=$('#ql'); if(ql&&curQ===qi){ const left=qStart+lim-t; ql.textContent=`本題剩 ${fmt(left)}`; ql.classList.toggle('urgent',left<15000); if(left<=0) skip(true); } },250); timers.push(tick);
     function ask(){
       if(qi>=cfg.count) return finish();
-      const q=QGEN[cfg.game](cfg.seed,qi,cfg.diff,cfg.ctype||'mix');
+      const q=QGEN[cfg.game](cfg.seed,qi,cfg.diff,cfg.ctype||'mix'); qStart=Date.now(); curQ=qi;
       app.innerHTML=`<div class="card" style="max-width:640px;margin:0 auto">
-        <div class="statline"><div><span class="timer" id="tm">${fmt(Date.now()-start+wrong*PENALTY_MS)}</span> <span class="pen">${wrong?`（含罰 ${wrong*10} 秒）`:''}</span></div><button class="btn small ghost" id="quit">結束</button></div>
+        <div class="statline"><div><span class="timer" id="tm">${fmt(Date.now()-start+wrong*PENALTY_MS+skipPen)}</span> <span class="pen">${wrong||skipPen?`（含罰 ${Math.round((wrong*PENALTY_MS+skipPen)/1000)} 秒）`:''}</span></div><button class="btn small ghost" id="quit">結束練習</button></div>
         ${bot?`<div class="botline" id="botl" style="margin:-6px 0 10px">${botText()}</div>`:''}
-        <div class="qhead"><b style="font-size:18px">第 ${qi+1} 題</b><span class="qnum">共 ${cfg.count} 題</span></div>
+        <div class="qhead"><b style="font-size:18px">第 ${qi+1} 題 <span class="qleft" id="ql"></span></b><span class="qnum">共 ${cfg.count} 題 <button class="btn small ghost" id="giveup" style="margin-left:6px">放棄這題</button></span></div>
         <div class="bar" style="margin-bottom:14px"><i style="width:${qi/cfg.count*100}%"></i></div>
         ${answerUI(cfg.game,q)}</div>`;
+      $('#giveup').onclick=()=>{ if(confirm(`確定放棄第 ${qi+1} 題？這題會以滿額限時 ${fmtLimit(cfg)} 計入用時。`)) skip(false); };
       $('#quit').onclick=()=>setup();
       let fbT=null;
       bindAnswer(cfg.game,q,(ok)=>{ const fb=$('#fb'); clearTimeout(fbT);
-        if(ok){ fb.className='feedback ok'; fb.textContent='答對！'; $('#sb').disabled=true; qi++; setTimeout(ask,450); }
-        else{ wrong++; fb.className='feedback bad'; fb.textContent=`答錯了！+10 秒`; fbT=setTimeout(()=>{ fb.textContent=''; },1800); const pn=app.querySelector('.pen'); if(pn) pn.textContent=`（含罰 ${wrong*10} 秒）`; } });
+        if(ok){ fb.className='feedback ok'; fb.textContent='答對！'; $('#sb').disabled=true; curQ=-1; solvedN++; qi++; setTimeout(ask,450); }
+        else{ wrong++; fb.className='feedback bad'; fb.textContent=`答錯了！+10 秒`; fbT=setTimeout(()=>{ fb.textContent=''; },1800); const pn=app.querySelector('.pen'); if(pn) pn.textContent=`（含罰 ${Math.round((wrong*PENALTY_MS+skipPen)/1000)} 秒）`; } });
     }
     function finish(){
       clearT();
-      const ms=Date.now()-start+wrong*PENALTY_MS, prev=getBest(cfg), isBest=!prev||ms<prev.ms;
+      const ms=Date.now()-start+wrong*PENALTY_MS+skipPen, prev=getBest(cfg), isBest=skipped===0&&(!prev||ms<prev.ms);
       if(isBest) try{ localStorage.setItem(bestKey(cfg),JSON.stringify({ms,at:Date.now()})); }catch{}
       app.innerHTML=`<div class="card center-card" style="text-align:center">
         <div class="phase">練習完成${isBest?' · 新紀錄！':''}</div>
-        ${bot?(()=>{ const bt=botCum[cfg.count-1], win=ms<bt; return `<div class="done-ring" style="margin:12px 0">${win?'🏆 你贏了！':'🤖 機器人贏了'}</div>
+        ${bot?(()=>{ const bt=botCum[cfg.count-1], win=solvedN===cfg.count&&ms<bt; return `<div class="done-ring" style="margin:12px 0">${win?'🏆 你贏了！':'🤖 機器人贏了'}</div>
         <div class="vs"><div><span class="muted">你</span><b>${fmt1(ms)}</b></div><div class="muted">VS</div><div><span class="muted">🤖 ${bot.name}</span><b>${fmt1(bt)}</b></div></div>`; })():`<div class="done-ring" style="margin:12px 0">${fmt1(ms)}</div>`}
-        <p class="muted">${cfg.count} 題 · 答錯 ${wrong} 次（罰 ${wrong*10} 秒）${prev&&!isBest?`<br>最佳紀錄 ${fmt1(prev.ms)}`:''}</p>
+        <p class="muted">答對 ${solvedN}/${cfg.count} 題 · 答錯 ${wrong} 次${skipped?` · 放棄 ${skipped} 題`:''}${skipped?'<br>有放棄的題目，不列入最佳紀錄':''}${prev&&!isBest?`<br>最佳紀錄 ${fmt1(prev.ms)}`:''}</p>
         <div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri" id="again">再練一次</button><button class="btn" id="back">換設定</button></div></div>`;
       $('#again').onclick=()=>{ cfg.seed=Math.floor(Math.random()*1e9); timedRun(); };
       $('#back').onclick=()=>setup();
@@ -1105,12 +1121,25 @@ function playView(code){
     if(!p){ app.innerHTML=`<div class="card center-card"><h2>你不在這個房間</h2><p class="muted">可能已被老師移出，或尚未加入。</p><a class="btn pri" href="#/join/${code}">重新加入</a></div>`; lastKey='out'; return; }
     const t=now();
     let key=room.status+'|'+room.game;
-    if(room.status==='playing'&&GAMES[room.game].timed){ key+= t<room.startAt?'|cd':'|q'+(p.solved||0)+(p.finishAt?'|done':'')+(isTimeUp()?'|up':''); }
+    if(room.status==='playing'&&GAMES[room.game].timed){ key+= t<room.startAt?'|cd':'|q'+(p.qi??p.solved??0)+(p.finishAt?'|done':'')+(isTimeUp()?'|up':''); }
     if(room.game==='poker'&&room.poker){ const P=room.poker; key+='|'+P.round+'|'+P.phase+(P.phase==='memo'&&t<P.phaseAt?'|w':'')+(P.picks&&P.picks['r'+P.round]&&P.picks['r'+P.round][me]?'|sub':''); }
     if(room.status==='lobby') key+='|'+JSON.stringify(room.settings)+Object.keys(room.players).length;
     if(key!==lastKey){ lastKey=key; draw(p); } else if(full||true) live(p);
   }
   function isTimeUp(){ const s=room.settings; return s.limit&&now()>=room.startAt+s.limit*60000; }
+  function qStartOf(p){ return Math.max(room.startAt||0, p.lastAt||0); }
+  let skipping=-1;
+  // 放棄或超時：這題算沒答對，用時補足到「該題限時」
+  async function skipQ(qi,timeout){
+    const p=room.players[me]; if(!p||skipping===qi||(p.qi??p.solved??0)!==qi) return;
+    skipping=qi;
+    const s=room.settings, qs=qStartOf(p), lim=qLimitMs(s), t=now();
+    const end=timeout?qs+lim:t, extra=Math.max(0,qs+lim-end);
+    const upd={[`rooms/${code}/players/${me}/qi`]:qi+1,[`rooms/${code}/players/${me}/lastAt`]:end,
+      [`rooms/${code}/players/${me}/skipped`]:(p.skipped||0)+1,[`rooms/${code}/players/${me}/skipPen`]:(p.skipPen||0)+extra};
+    if(qi+1>=s.count) upd[`rooms/${code}/players/${me}/finishAt`]=end;
+    await DB.update(upd);
+  }
   function draw(p){
     const g=GAMES[room.game], s=room.settings;
     if(room.status==='lobby'){
@@ -1134,24 +1163,24 @@ function playView(code){
       return;
     }
     if(p.finishAt||isTimeUp()){
-      const pen=(p.wrong||0)*PENALTY_MS;
+      const pen=(p.wrong||0)*PENALTY_MS+(p.skipPen||0);
       app.innerHTML=`<div class="card center-card" style="text-align:center">
         <div class="phase">${p.finishAt?'全部完成！':'時間到'}</div>
         <div class="done-ring" style="margin:12px 0">${p.finishAt?fmt1(p.finishAt-room.startAt+pen):`${p.solved||0}/${s.count}`}</div>
-        <p class="muted">${p.finishAt?`含罰秒 ${(p.wrong||0)*10} 秒`:'已答對的題數'}</p>
+        <p class="muted">${p.finishAt?`答對 ${p.solved||0}/${s.count} 題 · 答錯 ${p.wrong||0} 次${p.skipped?` · 放棄 ${p.skipped} 題`:''}`:'已答對的題數'}</p>
         <p style="margin-top:22px">已完成 <b id="doneN"></b> 人，等待其他同學…</p></div>`;
       live(p); return;
     }
-    const qi=p.solved||0, q=QGEN[room.game](room.seed,qi,s.diff,s.ctype||'mix');
+    const qi=p.qi??p.solved??0, q=QGEN[room.game](room.seed,qi,s.diff,s.ctype||'mix');
     app.innerHTML=`<div class="card" style="max-width:640px;margin:0 auto">
       <div class="statline"><div><span class="timer" id="tm"></span> <span class="pen" id="pn"></span></div><span class="count">已完成 <b id="doneN"></b> 人</span></div>
-      <div class="qhead"><b style="font-size:18px">第 ${qi+1} 題</b><span class="qnum">共 ${s.count} 題</span></div>
+      <div class="qhead"><b style="font-size:18px">第 ${qi+1} 題 <span class="qleft" id="ql"></span></b><span class="qnum">共 ${s.count} 題 <button class="btn small ghost" id="giveup" style="margin-left:6px">放棄這題</button></span></div>
       <div class="bar" style="margin-bottom:14px"><i style="width:${qi/s.count*100}%"></i></div>
       ${answerUI(room.game,q)}</div>`;
     bindAnswer(room.game,q,async(ok)=>{
       const fb=$('#fb'); clearTimeout(fbTimer);
       if(ok){
-        const t2=now(), upd={[`rooms/${code}/players/${me}/solved`]:qi+1,[`rooms/${code}/players/${me}/lastAt`]:t2};
+        const t2=now(), upd={[`rooms/${code}/players/${me}/solved`]:(p.solved||0)+1,[`rooms/${code}/players/${me}/qi`]:qi+1,[`rooms/${code}/players/${me}/lastAt`]:t2};
         if(qi+1>=s.count) upd[`rooms/${code}/players/${me}/finishAt`]=t2;
         $('#sb').disabled=true; fb.className='feedback ok'; fb.textContent='答對！';
         await DB.update(upd);
@@ -1161,13 +1190,17 @@ function playView(code){
         await DB.update({[`rooms/${code}/players/${me}/wrong`]:(room.players[me].wrong||0)+1});
       }
     });
+    $('#giveup').onclick=()=>{ if(confirm(`確定放棄第 ${qi+1} 題？這題會以滿額限時 ${fmtLimit(s)} 計入用時。`)) skipQ(qi,false); };
     live(p);
   }
   function live(p){
     const t=now(), s=room.settings;
     const cd=$('#cd'); if(cd&&room.startAt) cd.textContent=Math.max(1,Math.ceil((room.startAt-t)/1000));
     if(room.game==='poker') return livePoker(p);
-    const tm=$('#tm'); if(tm){ const pen=(p.wrong||0)*PENALTY_MS; tm.textContent=fmt(t-room.startAt+pen); const pn=$('#pn'); if(pn) pn.textContent=p.wrong?`（含罰 ${p.wrong*10} 秒）`:''; }
+    const tm=$('#tm'); if(tm){ const pen=(p.wrong||0)*PENALTY_MS+(p.skipPen||0); tm.textContent=fmt(t-room.startAt+pen); const pn=$('#pn'); if(pn) pn.textContent=pen?`（含罰 ${Math.round(pen/1000)} 秒）`:''; }
+    const ql=$('#ql'); if(ql&&!p.finishAt){ const qi=p.qi??p.solved??0, left=qStartOf(p)+qLimitMs(s)-t;
+      ql.textContent=`本題剩 ${fmt(left)}`; ql.classList.toggle('urgent',left<15000);
+      if(left<=0) skipQ(qi,true); }
     const dn=$('#doneN'); if(dn){ const ps=Object.values(room.players||{}); dn.textContent=`${ps.filter(x=>x.finishAt).length} / ${ps.length}`; }
   }
   function drawPoker(p){
