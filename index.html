@@ -441,6 +441,7 @@ function route(){
   const [,page,code]=(location.hash.slice(1)||'/').split('/');
   if(page==='host'&&code) return hostView(code.toUpperCase());
   if(page==='play'&&code) return playView(code.toUpperCase());
+  if(page==='practice') return practiceView();
   homeView(page==='join'?(code||'').toUpperCase():'');
 }
 addEventListener('hashchange',route);
@@ -453,9 +454,11 @@ function homeView(prefill){
     <div class="hero"><div class="phase">THINKING ARENA</div><h1>一起想，<em>比誰更快。</em></h1><p>最多 ${MAX_PLAYERS} 人同房計時賽。學生用手機輸入房間代碼加入。</p></div>
     <div class="card center-card">
       <div class="tabs"><button data-t="join" class="${tab==='join'?'on':''}">加入遊戲</button><button data-t="host" class="${tab==='host'?'on':''}">老師開房</button></div>
+      <button class="btn ghost block" id="toPractice" style="margin:-4px 0 14px">🎯 自己練習（不用房間）</button>
       <div id="pane"></div>
     </div>`;
     app.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{ tab=b.dataset.t; draw(); });
+    $('#toPractice').onclick=()=>{ location.hash='#/practice'; };
     const pane=$('#pane');
     if(tab==='join'){
       pane.innerHTML=`
@@ -714,6 +717,128 @@ async function pokerNext(code,room){
   if(P.phase!=='reveal') return;
   if(P.round>=s.rounds) return DB.update({[`rooms/${code}/status`]:'ended',[`rooms/${code}/endedAt`]:now()});
   await DB.update({[`rooms/${code}/poker/round`]:P.round+1,[`rooms/${code}/poker/phase`]:'memo',[`rooms/${code}/poker/phaseAt`]:now()+1500});
+}
+
+/* ---------------- 自己練習（單機，不連資料庫） ---------------- */
+function practiceView(){
+  const saved=(()=>{ try{ return JSON.parse(localStorage.getItem('tlarena_prac_cfg'))||{}; }catch{ return {}; } })();
+  let cfg={game:'rect',...DEFAULT_SETTINGS,count:5,limit:0,rounds:3,...saved};
+  const bestKey=c=>c.game==='poker'?`tlarena_best_poker_${c.rounds}_${c.memo}`:`tlarena_best_${c.game}_${c.game==='cube'?(c.ctype||'mix'):''}_${c.diff}_${c.count}`;
+  const getBest=c=>{ try{ return JSON.parse(localStorage.getItem(bestKey(c))); }catch{ return null; } };
+  let timers=[]; const clearT=()=>{ timers.forEach(clearInterval); timers=[]; };
+  cleanups.push(clearT);
+
+  function setup(){
+    clearT();
+    const b=getBest(cfg);
+    app.innerHTML=`<div class="card center-card" style="max-width:640px">
+      <div class="statline"><div><div class="phase">PRACTICE</div><h2 style="margin:4px 0 0">自己練習</h2></div><a class="btn small ghost" href="#/">回首頁</a></div>
+      <p class="muted" style="margin:0 0 12px">不用房間，成績只存在這支手機。</p>
+      <div class="games">${Object.entries(GAMES).map(([k,g])=>`<button class="gopt ${cfg.game===k?'on':''}" data-g="${k}"><b>${g.name}</b><span>${g.desc}</span></button>`).join('')}</div>
+      <div class="settings">${practiceSettings()}</div>
+      <div style="margin-top:14px">${rulesHTML(cfg.game,{...cfg,limit:0})}</div>
+      ${b?`<p style="text-align:center;margin:6px 0 0">🏆 這個設定的最佳紀錄：<b style="color:var(--gold)">${cfg.game==='poker'?`${b.hit}/${b.rounds} 局組出最大牌型`:fmt1(b.ms)}</b></p>`:''}
+      <button class="btn pri block" id="go">開始練習</button></div>`;
+    app.querySelectorAll('[data-g]').forEach(el=>el.onclick=()=>{ cfg.game=el.dataset.g; save(); setup(); });
+    app.querySelectorAll('select[data-s]').forEach(el=>el.onchange=()=>{ const v=el.value; cfg[el.dataset.s]=isNaN(+v)?v:+v; save(); setup(); });
+    $('#go').onclick=()=>{ cfg.seed=Math.floor(Math.random()*1e9); cfg.game==='poker'?pokerRun():timedRun(); };
+  }
+  function save(){ try{ localStorage.setItem('tlarena_prac_cfg',JSON.stringify({game:cfg.game,count:cfg.count,diff:cfg.diff,ctype:cfg.ctype,rounds:cfg.rounds,memo:cfg.memo})); }catch{} }
+  function practiceSettings(){
+    const sel=(k,label,opts)=>`<div><label class="f" style="margin-top:0">${label}</label><select data-s="${k}">${opts.map(([v,t])=>`<option value="${v}" ${String(cfg[k])===String(v)?'selected':''}>${t}</option>`).join('')}</select></div>`;
+    if(cfg.game==='poker') return sel('rounds','局數',[[3,'3 局'],[5,'5 局'],[10,'10 局']])+sel('memo','記憶時間',[[15,'15 秒'],[20,'20 秒'],[30,'30 秒']]);
+    return (cfg.game==='cube'?sel('ctype','題型',[['mix','綜合（輪流出）'],['count','數方塊'],['views','三視圖最多／最少'],['paint','塗色方塊']]):'')
+      +sel('count','題數',[3,5,8,10].map(n=>[n,n+' 題']))+sel('diff','難度',[['easy','簡單'],['normal','普通'],['hard','困難']]);
+  }
+  function countdown(then){
+    const end=Date.now()+COUNTDOWN_MS;
+    app.innerHTML=`<div class="bigmsg"><p class="muted">${GAMES[cfg.game].name} · 練習</p><div class="n" id="cd">3</div></div>`;
+    const t=setInterval(()=>{ const left=end-Date.now(); if(left<=0){ clearInterval(t); then(); } else { const el=$('#cd'); if(el) el.textContent=Math.ceil(left/1000); } },100); timers.push(t);
+  }
+  function timedRun(){
+    let qi=0, wrong=0, start=0;
+    countdown(()=>{ start=Date.now(); ask(); });
+    const tick=setInterval(()=>{ const tm=$('#tm'); if(tm&&start) tm.textContent=fmt(Date.now()-start+wrong*PENALTY_MS); },250); timers.push(tick);
+    function ask(){
+      if(qi>=cfg.count) return finish();
+      const q=QGEN[cfg.game](cfg.seed,qi,cfg.diff,cfg.ctype||'mix');
+      app.innerHTML=`<div class="card" style="max-width:640px;margin:0 auto">
+        <div class="statline"><div><span class="timer" id="tm">${fmt(Date.now()-start+wrong*PENALTY_MS)}</span> <span class="pen">${wrong?`（含罰 ${wrong*10} 秒）`:''}</span></div><button class="btn small ghost" id="quit">結束</button></div>
+        <div class="qhead"><b style="font-size:18px">第 ${qi+1} 題</b><span class="qnum">共 ${cfg.count} 題</span></div>
+        <div class="bar" style="margin-bottom:14px"><i style="width:${qi/cfg.count*100}%"></i></div>
+        ${QHTML[cfg.game](q)}
+        <div class="ansrow"><input class="t" id="ans" type="number" inputmode="numeric" placeholder="答案" autocomplete="off"><button class="btn pri" id="sb">送出</button></div>
+        <div class="feedback" id="fb"></div></div>`;
+      const inp=$('#ans'); inp.focus();
+      $('#quit').onclick=()=>setup();
+      let fbT=null;
+      const submit=()=>{ const v=inp.value.trim(); if(v==='') return; const fb=$('#fb'); clearTimeout(fbT);
+        if(+v===q.answer){ fb.className='feedback ok'; fb.textContent='答對！'; $('#sb').disabled=true; qi++; setTimeout(ask,450); }
+        else{ wrong++; fb.className='feedback bad'; fb.textContent=`答錯了！+10 秒`; inp.value=''; inp.focus(); fbT=setTimeout(()=>{ fb.textContent=''; },1800); const pn=app.querySelector('.pen'); if(pn) pn.textContent=`（含罰 ${wrong*10} 秒）`; } };
+      $('#sb').onclick=submit; inp.onkeydown=e=>{ if(e.key==='Enter') submit(); };
+    }
+    function finish(){
+      clearT();
+      const ms=Date.now()-start+wrong*PENALTY_MS, prev=getBest(cfg), isBest=!prev||ms<prev.ms;
+      if(isBest) try{ localStorage.setItem(bestKey(cfg),JSON.stringify({ms,at:Date.now()})); }catch{}
+      app.innerHTML=`<div class="card center-card" style="text-align:center">
+        <div class="phase">練習完成${isBest?' · 新紀錄！':''}</div>
+        <div class="done-ring" style="margin:12px 0">${fmt1(ms)}</div>
+        <p class="muted">${cfg.count} 題 · 答錯 ${wrong} 次（罰 ${wrong*10} 秒）${prev&&!isBest?`<br>最佳紀錄 ${fmt1(prev.ms)}`:''}</p>
+        <div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri" id="again">再練一次</button><button class="btn" id="back">換設定</button></div></div>`;
+      $('#again').onclick=()=>{ cfg.seed=Math.floor(Math.random()*1e9); timedRun(); };
+      $('#back').onclick=()=>setup();
+    }
+  }
+  function pokerRun(){
+    let round=1, hit=0, sel=[];
+    countdown(memo);
+    function head(t){ return `<div class="statline"><span class="phase">第 ${round} / ${cfg.rounds} 局 · 已組出最大 ${hit} 局</span><span class="timer small" id="pt">${t||''}</span></div>`; }
+    function memo(){
+      const deal=pokerDeal(cfg.seed,round), end=Date.now()+cfg.memo*1000;
+      app.innerHTML=`<div class="card" style="max-width:520px;margin:0 auto">${head(cfg.memo+' 秒')}<h2 style="text-align:center">記住這 16 張牌！</h2><div class="cards">${deal.board.map((c,i)=>cardHTML(c,'',POS[i])).join('')}</div>
+        <button class="btn ghost block" id="ready">記好了，直接開始</button></div>`;
+      const t=setInterval(()=>{ const left=end-Date.now(); if(left<=0){ clearInterval(t); pick(); } else { const pt=$('#pt'); if(pt) pt.textContent=Math.ceil(left/1000)+' 秒'; } },200); timers.push(t);
+      $('#ready').onclick=()=>{ clearInterval(t); pick(); };
+    }
+    function pick(){
+      const deal=pokerDeal(cfg.seed,round); sel=[];
+      const draw=()=>{
+        app.innerHTML=`<div class="card" style="max-width:520px;margin:0 auto">${head()}
+          <p style="text-align:center;margin:0">公共牌</p><div class="comm">${deal.comm.map(c=>cardHTML(c)).join('')}</div>
+          <p style="text-align:center;margin:6px 0 10px" class="muted">憑記憶選 2 個位置，組出最大的牌型</p>
+          <div class="cards">${deal.board.map((c,i)=>`<div class="pc back ${sel.includes(i)?'sel':''}" data-i="${i}"><span>${POS[i]}</span></div>`).join('')}</div>
+          <button class="btn pri block" id="psb" ${sel.length===2?'':'disabled'}>送出（已選 ${sel.length}/2）</button></div>`;
+        app.querySelectorAll('[data-i]').forEach(el=>el.onclick=()=>{ const i=+el.dataset.i; sel=sel.includes(i)?sel.filter(x=>x!==i):[...sel,i].slice(-2); draw(); });
+        $('#psb').onclick=()=>reveal(deal);
+      };
+      draw();
+    }
+    function reveal(deal){
+      const mine=evalHand([deal.board[sel[0]],deal.board[sel[1]],...deal.comm]);
+      let best=null, bp=null;
+      for(let a=0;a<16;a++)for(let b=a+1;b<16;b++){ const h=evalHand([deal.board[a],deal.board[b],...deal.comm]); if(!best||cmpHand(h,best)<0){ best=h; bp=[a,b]; } }
+      const ok=cmpHand(mine,best)===0; if(ok) hit++;
+      app.innerHTML=`<div class="card" style="max-width:520px;margin:0 auto">${head()}
+        <div style="text-align:center"><div class="done-ring" style="font-size:40px">${ok?'🎯 最大牌型！':'差一點'}</div>
+        <p>你的牌型：<b>${mine.name}</b>${ok?'':`<br>最好能組出：<b style="color:var(--gold)">${best.name}</b>（${POS[bp[0]]}、${POS[bp[1]]}）`}</p></div>
+        <div class="comm">${deal.comm.map(c=>cardHTML(c)).join('')}</div>
+        <div class="cards" style="max-width:300px">${deal.board.map((c,i)=>cardHTML(c,sel.includes(i)?'hl':(!ok&&bp.includes(i)?'':'dim'),POS[i])).join('')}</div>
+        <p class="muted" style="text-align:center;font-size:13px">金框＝你選的牌${ok?'':'；亮著沒框＝最好的選法'}</p>
+        <button class="btn pri block" id="nx">${round>=cfg.rounds?'看結果':'下一局'}</button></div>`;
+      $('#nx').onclick=()=>{ if(round>=cfg.rounds) return done(); round++; memo(); };
+    }
+    function done(){
+      const prev=getBest(cfg), isBest=!prev||hit>prev.hit;
+      if(isBest) try{ localStorage.setItem(bestKey(cfg),JSON.stringify({hit,rounds:cfg.rounds,at:Date.now()})); }catch{}
+      app.innerHTML=`<div class="card center-card" style="text-align:center"><div class="phase">練習完成${isBest?' · 新紀錄！':''}</div>
+        <div class="done-ring" style="margin:12px 0">${hit} / ${cfg.rounds}</div><p class="muted">局組出了最大牌型</p>
+        <div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri" id="again">再練一次</button><button class="btn" id="back">換設定</button></div></div>`;
+      $('#again').onclick=()=>{ cfg.seed=Math.floor(Math.random()*1e9); pokerRun(); };
+      $('#back').onclick=()=>setup();
+    }
+  }
+  setup();
 }
 
 /* ---------------- 學生端 ---------------- */
