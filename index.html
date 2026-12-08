@@ -122,6 +122,8 @@ table.t tr.me td{background:#2a2516}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .banner{background:#2a2516;border:1px solid #6b5330;color:var(--gold);padding:10px 14px;border-radius:12px;font-size:14px;margin-bottom:14px}
 .hidden{display:none!important}
+.ansline{text-align:center;font-size:17px;margin:4px 0 10px}
+.ansline b{color:var(--gold);font-size:24px}
 .qleft{font-size:14px;font-weight:600;color:var(--muted);margin-left:6px}
 .qleft.urgent{color:var(--bad)}
 .fence-svg{width:min(92vw,400px);height:auto;display:block;touch-action:manipulation;user-select:none;-webkit-user-select:none}
@@ -163,7 +165,7 @@ const FIREBASE_CONFIG = {
   appId: "1:162524103301:web:79ccd10e7f8083dd3f5fec"
 };
 
-const APP_VERSION = '2026.12.08-4'; // 每次更新網站都要改，用來偵測老師與學生的網頁版本不一致
+const APP_VERSION = '2026.12.08-5'; // 每次更新網站都要改，用來偵測老師與學生的網頁版本不一致
 const MAX_PLAYERS = 20;
 const PENALTY_MS = 10000;          // 答錯罰 10 秒
 const POKER_PICK_MS = 60000;       // 記憶撲克：選牌時間
@@ -530,6 +532,30 @@ function fenceHTML(q){ // 老師面板：題目＋答案圈
   return `<div class="qarea" style="gap:16px">${fenceSVG(q,null,false)}${fenceSVG(q,st,false)}</div><p class="muted" style="text-align:center;margin:0 0 12px;font-size:14px">左：題目　右：答案</p>`;
 }
 
+/* ---------------- 解答顯示（練習檢討與老師講解共用） ---------------- */
+function rectList(q){ const n=q.grid.length, list=[];
+  for(let r1=0;r1<n;r1++)for(let r2=r1;r2<n;r2++)for(let c1=0;c1<n;c1++)for(let c2=c1;c2<n;c2++){ let t=0; for(let r=r1;r<=r2;r++)for(let c=c1;c<=c2;c++) t+=q.grid[r][c]; if(t===q.target) list.push([r1,r2,c1,c2]); }
+  return list; }
+const rectStepper=`<div class="toolbar" style="justify-content:center"><button class="btn small" data-prev>上一個</button><span class="rv" style="min-width:150px;text-align:center">點「下一個」逐一框出</span><button class="btn small" data-next>下一個</button></div>`;
+function reviewHTML(q){
+  if(q.type==='fence'){ const g=fenceGeo(q.n), st=new Int8Array(g.E); q.sol.forEach(e=>st[e]=1);
+    return `<div class="qarea">${fenceSVG(q,st,false)}</div><p class="ansline">紅線就是唯一的答案圈</p>`; }
+  if(q.grid) return `${rectHTML(q)}<p class="ansline">答案：<b>${q.answer}</b> 個長方形</p>${rectStepper}`;
+  return `${cubeHTML(q)}<p class="ansline">答案：<b>${q.answer}</b>${q.type==='views'?`（${q.ask==='max'?'最多':'最少'}）`:''}</p>`;
+}
+// 數長方形：逐一框出符合的長方形，並寫出算式
+function bindReview(el,q){
+  if(!q||!q.grid) return;
+  const n=q.grid.length, list=rectList(q), nx=el.querySelector('[data-next]'), pv=el.querySelector('[data-prev]'); if(!nx||!pv) return;
+  let k=-1;
+  const show=()=>{ const cells=el.querySelectorAll('.rgrid div'); cells.forEach(c=>c.classList.remove('in'));
+    const rv=el.querySelector('.rv'); if(k<0){ rv.textContent='點「下一個」逐一框出'; return; }
+    const [r1,r2,c1,c2]=list[k], nums=[];
+    for(let r=r1;r<=r2;r++)for(let c=c1;c<=c2;c++){ cells[r*n+c].classList.add('in'); if(q.grid[r][c]) nums.push(q.grid[r][c]); }
+    rv.textContent=`第 ${k+1} / ${list.length} 個：${nums.join(' + ')} = ${q.target}`; };
+  nx.onclick=()=>{ k=(k+1)%list.length; show(); };
+  pv.onclick=()=>{ k=k<=0?list.length-1:k-1; show(); };
+}
 /* ---------------- 作答區（數字輸入或圍籬笆畫線） ---------------- */
 function answerUI(game,q){
   if(game==='fence') return `<div class="qarea"><div id="fenceBox"></div></div>
@@ -640,7 +666,7 @@ function homeView(prefill){
     app.innerHTML=`
     <div class="hero"><div class="phase">THINKING ARENA</div><h1>一起想，<em>比誰更快。</em></h1><p>最多 ${MAX_PLAYERS} 人同房計時賽。學生用手機輸入房間代碼加入。</p></div>
     <div class="card center-card">
-      <div class="tabs"><button data-t="join" class="${tab==='join'?'on':''}">加入遊戲</button><button data-t="host" class="${tab==='host'?'on':''}">老師開房</button></div>
+      <div class="tabs"><button data-t="join" class="${tab==='join'?'on':''}">加入比賽</button><button data-t="host" class="${tab==='host'?'on':''}">建立比賽</button></div>
       <button class="btn ghost block" id="toPractice" style="margin:-4px 0 14px">🎯 自己練習（不用房間）</button>
       <div id="pane"></div>
     </div>`;
@@ -799,20 +825,9 @@ function hostView(code){
     const qs=[...Array(s.count)].map((_,i)=>QGEN[room.game](room.seed,i,s.diff,s.ctype||'mix'));
     el.innerHTML=`<h3>題目與答案${review?'（點開題目，可逐一框出長方形）':''}</h3>${ended?'':'<p class="muted" style="margin:-4px 0 8px;font-size:13px">只在老師畫面顯示；按「投影模式」時會隱藏。</p>'}`
       +qs.map((q,i)=>`<details class="qd" data-i="${i}"><summary>第 ${i+1} 題　${q.type==='fence'?'<b>點開看答案圈</b>':`答案：<b>${q.answer}</b>`}${q.type==='views'?`（${q.ask==='max'?'最多':'最少'}）`:''}</summary><div class="qbody">${QHTML[room.game](q)}
-        ${review?`<div class="toolbar" style="justify-content:center"><button class="btn small" data-prev>上一個</button><span class="rv" style="min-width:150px;text-align:center">點「下一個」開始</span><button class="btn small" data-next>下一個</button></div>`:''}</div></details>`).join('');
+        ${review?rectStepper:''}</div></details>`).join('');
     if(!review) return;
-    el.querySelectorAll('details.qd').forEach(d=>{
-      const q=qs[+d.dataset.i], n=q.grid.length, list=[];
-      for(let r1=0;r1<n;r1++)for(let r2=r1;r2<n;r2++)for(let c1=0;c1<n;c1++)for(let c2=c1;c2<n;c2++){ let t=0; for(let r=r1;r<=r2;r++)for(let c=c1;c<=c2;c++) t+=q.grid[r][c]; if(t===q.target) list.push([r1,r2,c1,c2]); }
-      let k=-1;
-      const show=()=>{ const cells=d.querySelectorAll('.rgrid div'); cells.forEach(c=>c.classList.remove('in'));
-        const rv=d.querySelector('.rv'); if(k<0){ rv.textContent='點「下一個」開始'; return; }
-        const [r1,r2,c1,c2]=list[k], nums=[];
-        for(let r=r1;r<=r2;r++)for(let c=c1;c<=c2;c++){ cells[r*n+c].classList.add('in'); if(q.grid[r][c]) nums.push(q.grid[r][c]); }
-        rv.textContent=`第 ${k+1} / ${list.length} 個：${nums.join(' + ')} = ${q.target}`; };
-      d.querySelector('[data-next]').onclick=()=>{ k=(k+1)%list.length; show(); };
-      d.querySelector('[data-prev]').onclick=()=>{ k=k<=0?list.length-1:k-1; show(); };
-    });
+    el.querySelectorAll('details.qd').forEach(d=>bindReview(d,qs[+d.dataset.i]));
   }
   function live(){
     if(!room||room.status==='lobby') return;
@@ -998,23 +1013,25 @@ function practiceView(){
     const t=setInterval(()=>{ const left=end-Date.now(); if(left<=0){ clearInterval(t); then(); } else { const el=$('#cd'); if(el) el.textContent=Math.ceil(left/1000); } },100); timers.push(t);
   }
   function timedRun(){
-    let qi=0, wrong=0, start=0, qStart=0, skipPen=0, skipped=0, solvedN=0, curQ=-1;
+    let qi=0, wrong=0, start=0, qStart=0, skipPen=0, skipped=0, solvedN=0, curQ=-1, curObj=null, pausedMs=0, pauseAt=0;
     const lim=cfg.qlimit*1000;
-    // 放棄或超時：這題不算答對，用時補足到該題限時
-    const skip=(timeout)=>{ if(curQ!==qi) return; curQ=-1; const t=Date.now(); skipPen+=timeout?0:Math.max(0,qStart+lim-t); skipped++; qi++; ask(); };
+    // 看答案時暫停計時
+    const elapsed=()=>start?(pauseAt||Date.now())-start-pausedMs:0;
+    // 放棄或超時：這題不算答對，用時補足到該題限時，接著顯示答案
+    const skip=(timeout)=>{ if(curQ!==qi) return; curQ=-1; const t=Date.now(); skipPen+=timeout?0:Math.max(0,qStart+lim-t); skipped++; showReview(timeout?'timeout':'skip'); };
     // 機器人：依遊戲與難度估計每題用時，再依強度調整；可能答錯被罰秒
     const bot=cfg.bot!=='none'?BOT[cfg.bot]:null, botCum=[];
     if(bot){ const base={rect:{easy:25,normal:45,hard:70},cube:{easy:18,normal:35,hard:55},fence:{easy:50,normal:110,hard:200}}[cfg.game][cfg.diff]*1000, br=seedRng(cfg.seed,777); let c=0;
       for(let i=0;i<cfg.count;i++){ c+=base*bot.f*(0.7+0.6*br()); if(br()<bot.w) c+=PENALTY_MS; botCum.push(c); } }
-    const botText=()=>{ if(!bot||!start) return ''; const el=Date.now()-start, k=botCum.filter(t=>t<=el).length; return k>=cfg.count?`🤖 ${bot.name}：已完成（${fmt1(botCum[cfg.count-1])}）`:`🤖 ${bot.name}：第 ${k+1} / ${cfg.count} 題`; };
+    const botText=()=>{ if(!bot||!start) return ''; const el=elapsed(), k=botCum.filter(t=>t<=el).length; return k>=cfg.count?`🤖 ${bot.name}：已完成（${fmt1(botCum[cfg.count-1])}）`:`🤖 ${bot.name}：第 ${k+1} / ${cfg.count} 題`; };
     countdown(()=>{ start=Date.now(); ask(); });
-    const tick=setInterval(()=>{ const t=Date.now(); const tm=$('#tm'); if(tm&&start) tm.textContent=fmt(t-start+wrong*PENALTY_MS+skipPen); const bl=$('#botl'); if(bl) bl.textContent=botText();
+    const tick=setInterval(()=>{ const t=Date.now(); const tm=$('#tm'); if(tm&&start) tm.textContent=fmt(elapsed()+wrong*PENALTY_MS+skipPen); const bl=$('#botl'); if(bl) bl.textContent=botText();
       const ql=$('#ql'); if(ql&&curQ===qi){ const left=qStart+lim-t; ql.textContent=`本題剩 ${fmt(left)}`; ql.classList.toggle('urgent',left<15000); if(left<=0) skip(true); } },250); timers.push(tick);
     function ask(){
       if(qi>=cfg.count) return finish();
-      const q=QGEN[cfg.game](cfg.seed,qi,cfg.diff,cfg.ctype||'mix'); qStart=Date.now(); curQ=qi;
+      const q=QGEN[cfg.game](cfg.seed,qi,cfg.diff,cfg.ctype||'mix'); qStart=Date.now(); curQ=qi; curObj=q;
       app.innerHTML=`<div class="card" style="max-width:640px;margin:0 auto">
-        <div class="statline"><div><span class="timer" id="tm">${fmt(Date.now()-start+wrong*PENALTY_MS+skipPen)}</span> <span class="pen">${wrong||skipPen?`（含罰 ${Math.round((wrong*PENALTY_MS+skipPen)/1000)} 秒）`:''}</span></div><button class="btn small ghost" id="quit">結束練習</button></div>
+        <div class="statline"><div><span class="timer" id="tm">${fmt(elapsed()+wrong*PENALTY_MS+skipPen)}</span> <span class="pen">${wrong||skipPen?`（含罰 ${Math.round((wrong*PENALTY_MS+skipPen)/1000)} 秒）`:''}</span></div><button class="btn small ghost" id="quit">結束練習</button></div>
         ${bot?`<div class="botline" id="botl" style="margin:-6px 0 10px">${botText()}</div>`:''}
         <div class="qhead"><b style="font-size:18px">第 ${qi+1} 題 <span class="qleft" id="ql"></span></b><span class="qnum">共 ${cfg.count} 題 <button class="btn small ghost" id="giveup" style="margin-left:6px">放棄這題</button></span></div>
         <div class="bar" style="margin-bottom:14px"><i style="width:${qi/cfg.count*100}%"></i></div>
@@ -1023,19 +1040,34 @@ function practiceView(){
       $('#quit').onclick=()=>setup();
       let fbT=null;
       bindAnswer(cfg.game,q,(ok)=>{ const fb=$('#fb'); clearTimeout(fbT);
-        if(ok){ fb.className='feedback ok'; fb.textContent='答對！'; $('#sb').disabled=true; curQ=-1; solvedN++; qi++; setTimeout(ask,450); }
+        if(ok){ $('#sb').disabled=true; curQ=-1; solvedN++; showReview('ok'); }
         else{ wrong++; fb.className='feedback bad'; fb.textContent=`答錯了！+10 秒`; fbT=setTimeout(()=>{ fb.textContent=''; },1800); const pn=app.querySelector('.pen'); if(pn) pn.textContent=`（含罰 ${Math.round((wrong*PENALTY_MS+skipPen)/1000)} 秒）`; } });
+    }
+    // 每題結束後的答案頁（計時暫停）
+    function showReview(kind){
+      pauseAt=Date.now(); const q=curObj, last=qi+1>=cfg.count;
+      const title={ok:'✅ 答對！',skip:`已放棄，這題以 ${fmtLimit(cfg)} 計入`,timeout:`⏰ 時間到，這題以 ${fmtLimit(cfg)} 計入`}[kind];
+      app.innerHTML=`<div class="card" style="max-width:640px;margin:0 auto">
+        <div class="statline"><div><span class="timer">${fmt(elapsed()+wrong*PENALTY_MS+skipPen)}</span> <span class="muted" style="font-size:13px">⏸ 看答案不計時</span></div><span class="qnum">第 ${qi+1} / ${cfg.count} 題</span></div>
+        <h2 style="text-align:center;color:${kind==='ok'?'var(--ok)':'var(--gold)'}">${title}</h2>
+        ${kind==='ok'?`<details class="qd" id="rv"><summary>看完整答案</summary>${reviewHTML(q)}</details>`:`<div id="rv">${reviewHTML(q)}</div>`}
+        <button class="btn pri block" id="nextQ">${last?'看結果':'下一題'}</button></div>`;
+      bindReview($('#rv'),q);
+      $('#nextQ').onclick=()=>{ pausedMs+=Date.now()-pauseAt; pauseAt=0; qi++; ask(); };
     }
     function finish(){
       clearT();
-      const ms=Date.now()-start+wrong*PENALTY_MS+skipPen, prev=getBest(cfg), isBest=skipped===0&&(!prev||ms<prev.ms);
+      const ms=elapsed()+wrong*PENALTY_MS+skipPen, prev=getBest(cfg), isBest=skipped===0&&(!prev||ms<prev.ms);
       if(isBest) try{ localStorage.setItem(bestKey(cfg),JSON.stringify({ms,at:Date.now()})); }catch{}
       app.innerHTML=`<div class="card center-card" style="text-align:center">
         <div class="phase">練習完成${isBest?' · 新紀錄！':''}</div>
         ${bot?(()=>{ const bt=botCum[cfg.count-1], win=solvedN===cfg.count&&ms<bt; return `<div class="done-ring" style="margin:12px 0">${win?'🏆 你贏了！':'🤖 機器人贏了'}</div>
         <div class="vs"><div><span class="muted">你</span><b>${fmt1(ms)}</b></div><div class="muted">VS</div><div><span class="muted">🤖 ${bot.name}</span><b>${fmt1(bt)}</b></div></div>`; })():`<div class="done-ring" style="margin:12px 0">${fmt1(ms)}</div>`}
         <p class="muted">答對 ${solvedN}/${cfg.count} 題 · 答錯 ${wrong} 次${skipped?` · 放棄 ${skipped} 題`:''}${skipped?'<br>有放棄的題目，不列入最佳紀錄':''}${prev&&!isBest?`<br>最佳紀錄 ${fmt1(prev.ms)}`:''}</p>
-        <div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri" id="again">再練一次</button><button class="btn" id="back">換設定</button></div></div>`;
+        <div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri" id="again">再練一次</button><button class="btn" id="back">換設定</button></div></div>
+        <div class="card" id="reviewAll" style="max-width:640px;margin:14px auto 0"><h3>檢討全部題目</h3>
+        ${[...Array(cfg.count)].map((_,i)=>{ const q=QGEN[cfg.game](cfg.seed,i,cfg.diff,cfg.ctype||'mix'); return `<details class="qd" data-i="${i}"><summary>第 ${i+1} 題　${q.type==='fence'?'<b>看答案圈</b>':`答案：<b>${q.answer}</b>`}</summary>${reviewHTML(q)}</details>`; }).join('')}</div>`;
+      app.querySelectorAll('#reviewAll details.qd').forEach(d=>bindReview(d,QGEN[cfg.game](cfg.seed,+d.dataset.i,cfg.diff,cfg.ctype||'mix')));
       $('#again').onclick=()=>{ cfg.seed=Math.floor(Math.random()*1e9); timedRun(); };
       $('#back').onclick=()=>setup();
     }
