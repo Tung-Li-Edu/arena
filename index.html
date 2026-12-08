@@ -111,7 +111,8 @@ table.t tr.me td{background:#2a2516}
 .pc.hl{box-shadow:0 0 0 3px var(--gold)}
 .pc.dim{opacity:.35}
 .comm{display:flex;gap:8px;justify-content:center;margin:12px 0}
-.comm .pc{width:64px}
+.comm{flex-wrap:wrap}
+.comm .pc{width:min(56px,17vw)}
 .hand{display:flex;gap:4px}
 .hand .pc{width:34px;font-size:14px;border-radius:5px}
 .phase{font-size:13px;letter-spacing:.12em;color:var(--gold);font-weight:700}
@@ -383,7 +384,7 @@ function pokerDeal(seed,round){
   const rng=seedRng(seed,1000+round);
   const deck=[]; for(let s=0;s<4;s++)for(let r=2;r<=14;r++) deck.push({r,s});
   for(let i=deck.length-1;i>0;i--){ const j=Math.floor(rng()*(i+1)); [deck[i],deck[j]]=[deck[j],deck[i]]; }
-  return { board:deck.slice(0,16), comm:deck.slice(16,19) };
+  return { board:deck.slice(0,16), comm:deck.slice(16,21) };
 }
 function evalHand(cards){
   const rs=cards.map(c=>c.r).sort((a,b)=>b-a);
@@ -404,6 +405,15 @@ function evalHand(cards){
   else {cat=0;tb=rs;}
   return {cat,tb,name:HAND_NAMES[cat]};
 }
+// 7 張牌中取最好的 5 張
+function bestHand(cards){
+  let best=null;
+  for(let a=0;a<cards.length;a++)for(let b=a+1;b<cards.length;b++){
+    const five=cards.filter((_,i)=>i!==a&&i!==b); const h=evalHand(five);
+    if(!best||cmpHand(h,best)<0) best=h;
+  }
+  return best;
+}
 function cmpHand(a,b){ if(a.cat!==b.cat) return b.cat-a.cat; for(let i=0;i<Math.max(a.tb.length,b.tb.length);i++){ const d=(b.tb[i]||0)-(a.tb[i]||0); if(d) return d; } return 0; }
 const cardHTML=(c,extra='',pos='')=>`<div class="pc ${c.s===1||c.s===2?'red':''} ${extra}">${pos?`<span class="pos">${pos}</span>`:''}<span>${RANKS[c.r]||c.r}</span><span class="s">${SUITS[c.s]}</span></div>`;
 const POS='ABCDEFGHIJKLMNOP';
@@ -411,7 +421,7 @@ function pokerScore(room){
   const P=room.poker, deal=pokerDeal(room.seed,P.round);
   const picks=(P.picks&&P.picks['r'+P.round])||{};
   const players=sortedPlayers(room);
-  const entries=players.filter(p=>picks[p.id]).map(p=>{ const k=picks[p.id]; const hand=evalHand([deal.board[k.a],deal.board[k.b],...deal.comm]); return {id:p.id,at:k.at,a:k.a,b:k.b,hand}; });
+  const entries=players.filter(p=>picks[p.id]).map(p=>{ const k=picks[p.id]; const hand=bestHand([deal.board[k.a],deal.board[k.b],...deal.comm]); return {id:p.id,at:k.at,a:k.a,b:k.b,hand}; });
   entries.sort((x,y)=>cmpHand(x.hand,y.hand)||x.at-y.at);
   const M=entries.length, res={};
   entries.forEach((e,i)=>{ res[e.id]={rank:i+1,pts:M-i,cat:e.hand.cat,name:e.hand.name,a:e.a,b:e.b}; });
@@ -521,7 +531,7 @@ function rulesHTML(game,s){
     <li>先比答對題數，再比總用時（含罰秒）。${s.limit?`時間上限 ${s.limit} 分鐘。`:''}</li></ul>`;
   return `<ul class="rules">
     <li>16 張牌會公開 <b>${s.memo} 秒</b>，請記住它們的位置。</li>
-    <li>牌蓋起來後，公開 3 張<b>公共牌</b>。在 60 秒內從 16 個位置中選 <b>2 張</b>，和公共牌組成最大的牌型。</li>
+    <li>牌蓋起來後，公開 5 張<b>公共牌</b>。在 60 秒內從 16 個位置中選 <b>2 張</b>，再從這 7 張裡取最好的 5 張組成牌型（同德州撲克）。</li>
     <li>牌型由大到小：同花順、四條、葫蘆、同花、順子、三條、兩對、一對、高牌。同牌型比點數，再相同則<b>先送出者勝</b>。</li>
     <li>每局依名次得分（${'第 1 名得分 = 參加人數'}，依序遞減），共 ${s.rounds} 局，累積分數最高者獲勝。</li></ul>`;
 }
@@ -646,7 +656,7 @@ function hostView(code){
 }
 function settingsHTML(game,s,control){
   const sel=(k,label,opts)=>`<div><label class="f" style="margin-top:0">${label}</label><select data-s="${k}" ${control?'':'disabled'}>${opts.map(([v,t])=>`<option value="${v}" ${String(s[k])===String(v)?'selected':''}>${t}</option>`).join('')}</select></div>`;
-  if(game==='poker') return sel('rounds','局數',[[3,'3 局'],[5,'5 局'],[7,'7 局'],[10,'10 局']])+sel('memo','記憶時間',[[15,'15 秒'],[20,'20 秒'],[30,'30 秒']]);
+  if(game==='poker') return sel('rounds','局數',[[3,'3 局'],[5,'5 局'],[7,'7 局'],[10,'10 局']])+sel('memo','記憶時間',[[10,'10 秒'],[15,'15 秒'],[20,'20 秒']]);
   return (game==='cube'?sel('ctype','題型',[['mix','綜合（輪流出）'],['count','數方塊'],['views','三視圖最多／最少'],['paint','塗色方塊']]):'')
     +sel('count','題數',[3,4,5,6,7,8,9,10].map(n=>[n,n+' 題']))
     +sel('diff','難度',[['easy','簡單'],['normal','普通'],['hard','困難']])
@@ -723,6 +733,7 @@ async function pokerNext(code,room){
 function practiceView(){
   const saved=(()=>{ try{ return JSON.parse(localStorage.getItem('tlarena_prac_cfg'))||{}; }catch{ return {}; } })();
   let cfg={game:'rect',...DEFAULT_SETTINGS,count:5,limit:0,rounds:3,...saved};
+  if(![10,15,20].includes(cfg.memo)) cfg.memo=20;
   const bestKey=c=>c.game==='poker'?`tlarena_best_poker_${c.rounds}_${c.memo}`:`tlarena_best_${c.game}_${c.game==='cube'?(c.ctype||'mix'):''}_${c.diff}_${c.count}`;
   const getBest=c=>{ try{ return JSON.parse(localStorage.getItem(bestKey(c))); }catch{ return null; } };
   let timers=[]; const clearT=()=>{ timers.forEach(clearInterval); timers=[]; };
@@ -746,7 +757,7 @@ function practiceView(){
   function save(){ try{ localStorage.setItem('tlarena_prac_cfg',JSON.stringify({game:cfg.game,count:cfg.count,diff:cfg.diff,ctype:cfg.ctype,rounds:cfg.rounds,memo:cfg.memo})); }catch{} }
   function practiceSettings(){
     const sel=(k,label,opts)=>`<div><label class="f" style="margin-top:0">${label}</label><select data-s="${k}">${opts.map(([v,t])=>`<option value="${v}" ${String(cfg[k])===String(v)?'selected':''}>${t}</option>`).join('')}</select></div>`;
-    if(cfg.game==='poker') return sel('rounds','局數',[[3,'3 局'],[5,'5 局'],[10,'10 局']])+sel('memo','記憶時間',[[15,'15 秒'],[20,'20 秒'],[30,'30 秒']]);
+    if(cfg.game==='poker') return sel('rounds','局數',[[3,'3 局'],[5,'5 局'],[10,'10 局']])+sel('memo','記憶時間',[[10,'10 秒'],[15,'15 秒'],[20,'20 秒']]);
     return (cfg.game==='cube'?sel('ctype','題型',[['mix','綜合（輪流出）'],['count','數方塊'],['views','三視圖最多／最少'],['paint','塗色方塊']]):'')
       +sel('count','題數',[3,5,8,10].map(n=>[n,n+' 題']))+sel('diff','難度',[['easy','簡單'],['normal','普通'],['hard','困難']]);
   }
@@ -815,9 +826,9 @@ function practiceView(){
       draw();
     }
     function reveal(deal){
-      const mine=evalHand([deal.board[sel[0]],deal.board[sel[1]],...deal.comm]);
+      const mine=bestHand([deal.board[sel[0]],deal.board[sel[1]],...deal.comm]);
       let best=null, bp=null;
-      for(let a=0;a<16;a++)for(let b=a+1;b<16;b++){ const h=evalHand([deal.board[a],deal.board[b],...deal.comm]); if(!best||cmpHand(h,best)<0){ best=h; bp=[a,b]; } }
+      for(let a=0;a<16;a++)for(let b=a+1;b<16;b++){ const h=bestHand([deal.board[a],deal.board[b],...deal.comm]); if(!best||cmpHand(h,best)<0){ best=h; bp=[a,b]; } }
       const ok=cmpHand(mine,best)===0; if(ok) hit++;
       app.innerHTML=`<div class="card" style="max-width:520px;margin:0 auto">${head()}
         <div style="text-align:center"><div class="done-ring" style="font-size:40px">${ok?'🎯 最大牌型！':'差一點'}</div>
