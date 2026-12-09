@@ -131,6 +131,10 @@ table.t tr.me td{background:#2a2516}
 .mstones{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px}
 .mchip{display:inline-grid;place-items:center;min-width:22px;height:22px;border-radius:50%;font-size:11px;font-weight:800;color:#111;padding:0 2px}
 .mcenter{grid-row:2/4;grid-column:2/5;background:var(--bg2);border-radius:12px;padding:10px;text-align:center;display:flex;flex-direction:column;justify-content:center}
+.mtables{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:12px}
+.mtable{padding:12px}
+.mboard.compact{grid-template-rows:repeat(4,minmax(52px,auto));gap:4px}.mboard.compact .mpit{min-height:52px;padding:2px 4px}.mboard.compact .mchip{min-width:17px;height:17px;font-size:10px}
+.mtimer{font-weight:800;font-variant-numeric:tabular-nums;color:var(--blue)}.mtimer.urgent{color:var(--bad)}
 .mpanel{background:var(--bg2);border-radius:12px;padding:10px;text-align:center;margin-top:8px}
 .mhand{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:6px 0}
 .mpick{border:0;background:transparent;padding:2px}.mpick .mchip{min-width:30px;height:30px;font-size:13px}.mpick:disabled{opacity:.25}
@@ -181,7 +185,7 @@ const FIREBASE_CONFIG = {
   appId: "1:162524103301:web:79ccd10e7f8083dd3f5fec"
 };
 
-const APP_VERSION = '2026.12.09-1'; // 每次更新網站都要改，用來偵測老師與學生的網頁版本不一致
+const APP_VERSION = '2026.12.09-2'; // 每次更新網站都要改，用來偵測老師與學生的網頁版本不一致
 const MAX_PLAYERS = 20;
 const PENALTY_MS = 10000;          // 答錯罰 10 秒
 const POKER_PICK_MS = 60000;       // 記憶撲克：選牌時間
@@ -193,10 +197,10 @@ const GAMES = {
   cube: { name:'數方塊', desc:'立體圖、三視圖、塗色方塊', timed:true },
   fence:{ name:'圍籬笆', desc:'用數字推理，連出一圈籬笆', timed:true },
   poker:{ name:'記憶撲克', desc:'記住 16 張牌，組出最大牌型', timed:false },
-  mancala:{ name:'三色平衡', desc:'播棋策略：三色分數要平衡（練習對 AI）', timed:false, practiceOnly:true },
+  mancala:{ name:'三色平衡', desc:'輪流播棋，三色分數要平衡（分桌對戰）', timed:false },
 };
 const DIFF_NAME = { easy:'簡單', normal:'普通', hard:'困難' };
-const DEFAULT_SETTINGS = { count:5, diff:'normal', limit:10, rounds:5, memo:20, ctype:'mix', qlimit:90 };
+const DEFAULT_SETTINGS = { count:5, diff:'normal', limit:10, rounds:5, memo:20, ctype:'mix', qlimit:90, tsize:5, mtime:30, bot:'mid' };
 const QLIMIT_DEFAULT = { rect:90, cube:60, fence:300 }; // 每題限時（秒）的預設值
 const FENCE_QLIMIT = { easy:180, normal:300, hard:600 }; // 圍籬笆依難度的每題限時預設
 const qlDef=(game,diff)=>game==='fence'?(FENCE_QLIMIT[diff]||300):QLIMIT_DEFAULT[game];
@@ -799,161 +803,223 @@ async function joinRoom(code,name){
 }
 
 /* ---------------- 規則說明 ---------------- */
-/* ---------------- 三色平衡（玩法參考同德數理資優班「平衡播棋」，目前只有練習對 AI） ---------------- */
+/* ---------------- 三色平衡（玩法參考同德數理資優班「平衡播棋」） ---------------- */
 // 14 個盤子順時針編號 1～14（程式內 0～13）。R 紅、B 藍、G 綠、A 天使、D 惡魔
 const MC_PITS=['R','B','G','R','B','A','G','R','B','G','R','B','D','G'];
 const MC_COLOR_NAME=['紅','藍','綠'];
 const MC_IDX={R:0,B:1,G:2};
-const MC_PLAYER_COL=['#f0c27b','#7fb2ff','#ff9f7a','#9be37d','#d59bff','#5fd4c4','#ff7ab8'];
+const MC_PLAYER_COL=['#f0c27b','#7fb2ff','#ff9f7a','#9be37d','#d59bff','#5fd4c4','#ff7ab8','#ffd36b','#a8b8ff','#ff8c8c'];
 // 棋盤排成一圈：上排 13 14 1 2 3、右邊 4 5、下排 10 9 8 7 6、左邊 12 11
 const MC_GRID={12:[1,1],13:[1,2],0:[1,3],1:[1,4],2:[1,5],3:[2,5],4:[3,5],5:[4,5],6:[4,4],7:[4,3],8:[4,2],9:[4,1],10:[3,1],11:[2,1]};
 const mcS=sc=>2*Math.min(...sc)-Math.max(...sc);
-function mcRulesHTML(){
+function mcRulesHTML(s){
   return `<ul class="rules">
-    <li><b>放棋：</b>抽籤決定順序，每人 4 枚棋子，一輪放一枚，共四輪。每盤最多 2 枚。</li>
+    <li><b>放棋：</b>抽籤決定順序，每人 4 枚棋子，一輪放一枚，共四輪。3～7 人每盤最多 2 枚，8～10 人每盤最多 3 枚。</li>
     <li><b>播棋：</b>選一個有自己棋子的盤子，拿起盤內<b>全部</b>棋子（包括別人的），由你決定放下順序，從下一盤開始順時針每盤放一枚。</li>
     <li><b>得分：</b>最後一枚棋子的主人得分，分數＝落點盤內的棋子數（含剛放的那枚），棋子留在原盤。紅、藍、綠盤加到該顏色；<b>天使</b>加到得分者目前最低的顏色，<b>惡魔</b>加到最高的顏色；同分時由播棋的人選。</li>
-    <li><b>結束：</b>任何人任一顏色達到「總人數 × 5」分立刻結束。最終分數 S＝2×最低色 − 最高色，最高者獲勝。三色越平衡越好！</li>
+    <li><b>結束：</b>任何人任一顏色達到「該桌人數 × 5」分立刻結束。最終分數 S＝2×最低色 − 最高色，越平衡越高。</li>
+    ${s&&s.tsize?`<li><b>比賽：</b>每桌 ${s.tsize} 人，人數不足由 AI 補位；每步限時 ${s.mtime?s.mtime+' 秒':'不限'}，超時由 AI 代下。全班用 S 分數一起排名。</li>`:''}
     <li class="muted" style="font-size:13px">玩法參考同德數理資優班「平衡播棋」。</li></ul>`;
 }
-function mancalaRun(cfg,onBack,timers){
-  const n=cfg.mplayers||4, cap=n<=7?2:3, goal=n*5, lvl=cfg.bot==='none'?'mid':cfg.bot;
-  const rng=seedRng(cfg.seed,9000);
-  const names=['你',...[...Array(n-1)].map((_,i)=>`AI ${i+1}`)];
-  const P=names.map((nm,i)=>({name:nm,bot:i>0,sc:[0,0,0]}));
+/* ---- 引擎：只處理資料，不碰畫面（練習與比賽共用） ---- */
+function mcNewTable(seats,seed,t){
+  const n=seats.length, rng=seedRng(seed,9100+t);
   const order=[...Array(n).keys()].sort(()=>rng()-.5);
-  const pits=[...Array(14)].map(()=>[]);
-  let phase='place', tp=0, placed=0, hand=null, from=-1, seq=[], tieOpts=null, log=[], busy=false;
-  const cur=()=>order[tp%n];
-  const hasStone=pl=>pits.some(p=>p.includes(pl));
-  const addLog=t=>{ log.unshift(t); log=log.slice(0,4); };
-  // 模擬一次播棋（不改變真實盤面），回傳落點與得分資訊
-  function simulate(p,sq){
-    const tmp=pits.map(x=>x.slice()); tmp[p]=[];
-    let pos=p; for(const o of sq){ pos=(pos+1)%14; tmp[pos].push(o); }
-    const owner=sq[sq.length-1], count=tmp[pos].length, t=MC_PITS[pos], sc=P[owner].sc;
-    let opts;
-    if(MC_IDX[t]!==undefined) opts=[MC_IDX[t]];
-    else { const v=t==='A'?Math.min(...sc):Math.max(...sc); opts=[0,1,2].filter(c=>sc[c]===v); }
-    return {tmp,land:pos,owner,count,opts};
+  return {n,cap:n<=7?2:3,goal:n*5,seats,order,pits:[...Array(14)].map(()=>[]),sc:seats.map(()=>[0,0,0]),phase:'place',tp:0,placed:0,log:[],turnAt:0};
+}
+const mcCur=st=>st.order[((st.tp%st.n)+st.n)%st.n];
+const mcHas=(st,s)=>st.pits.some(p=>p.includes(s));
+const mcName=(st,s)=>st.seats[s].name;
+function mcLog(st,t){ st.log.unshift(t); st.log=st.log.slice(0,5); }
+function mcNext(st){ for(let k=0;k<st.n;k++){ st.tp++; if(mcHas(st,mcCur(st))) break; } }
+function mcSim(st,p,sq){
+  const tmp=st.pits.map(x=>x.slice()); tmp[p]=[];
+  let pos=p; for(const o of sq){ pos=(pos+1)%14; tmp[pos].push(o); }
+  const owner=sq[sq.length-1], count=tmp[pos].length, t=MC_PITS[pos], sc=st.sc[owner];
+  let opts;
+  if(MC_IDX[t]!==undefined) opts=[MC_IDX[t]];
+  else { const v=t==='A'?Math.min(...sc):Math.max(...sc); opts=[0,1,2].filter(c=>sc[c]===v); }
+  return {tmp,land:pos,owner,count,opts};
+}
+// 套用一步；不合法就回傳 false（老師端用來驗證學生送來的步）
+function mcApply(st,mv){
+  if(st.phase==='place'){
+    if(mv.type!=='place'||!(mv.pit>=0&&mv.pit<14)||st.pits[mv.pit].length>=st.cap) return false;
+    st.pits[mv.pit].push(mcCur(st)); st.placed++;
+    if(st.placed>=4*st.n){ st.phase='sow'; st.tp=-1; mcLog(st,'棋子放完了，開始播棋！'); mcNext(st); }
+    else st.tp++;
+    return true;
   }
-  function apply(p,sq,color){
-    const r=simulate(p,sq);
-    for(let i=0;i<14;i++) pits[i]=r.tmp[i];
-    P[r.owner].sc[color]+=r.count;
-    const t=MC_PITS[r.land];
-    addLog(`${P[cur()].name} 從第 ${p+1} 盤播棋 → 落在第 ${r.land+1} 盤（${t==='A'?'天使':t==='D'?'惡魔':MC_COLOR_NAME[MC_IDX[t]]}），${P[r.owner].name} ${MC_COLOR_NAME[color]} +${r.count}`);
-    if(P.some(x=>x.sc.some(v=>v>=goal))){ phase='end'; draw(); return; }
-    nextTurn();
-  }
-  function nextTurn(){
-    for(let k=0;k<n;k++){ tp++; if(hasStone(cur())) break; }
-    hand=null; from=-1; seq=[]; tieOpts=null; draw(); schedule();
-  }
-  // AI：評估每個盤子與「最後一枚是誰的」，依強度挑選
-  function aiMove(){
-    const me=cur(), cands=[];
-    for(let p=0;p<14;p++){ if(!pits[p].includes(me)) continue;
-      const h=pits[p], owners=[...new Set(h)];
-      for(const last of owners){ const sq=h.slice(); sq.splice(sq.lastIndexOf(last),1); sq.push(last);
-        const r=simulate(p,sq);
-        for(const c of r.opts){
-          const sc=P[r.owner].sc.slice(); const before=mcS(sc); sc[c]+=r.count; const gain=mcS(sc)-before;
-          const val=r.owner===me?gain:(lvl==='hard'?-gain*0.6:0)+(lvl==='easy'?0:-0.2*r.count);
-          cands.push({p,sq,c,val,owner:r.owner});
-        } } }
-    if(!cands.length) return nextTurn();
-    // 天使／惡魔同分時，自己得分就選對自己最好的，別人得分就選對他最差的（已含在 val）
-    let pick;
-    if(lvl==='easy'&&rng()<.5) pick=cands[Math.floor(rng()*cands.length)];
-    else { cands.sort((a,b)=>b.val-a.val); const top=cands.filter(c=>c.val>=cands[0].val-(lvl==='mid'?1:0)); pick=top[Math.floor(rng()*top.length)]; }
-    apply(pick.p,pick.sq,pick.c);
-  }
-  function aiPlace(){
-    const ok=[...Array(14).keys()].filter(i=>pits[i].length<cap);
+  if(st.phase!=='sow'||mv.type!=='sow') return false;
+  const me=mcCur(st), h=st.pits[mv.pit];
+  if(!h||!h.includes(me)||!Array.isArray(mv.seq)||mv.seq.length!==h.length) return false;
+  if(h.slice().sort().join()!==mv.seq.slice().sort().join()) return false;
+  const r=mcSim(st,mv.pit,mv.seq);
+  if(!r.opts.includes(mv.color)) return false;
+  st.pits=r.tmp; st.sc[r.owner][mv.color]+=r.count;
+  const t=MC_PITS[r.land];
+  mcLog(st,`${mcName(st,me)}${mv.auto?'（超時代下）':''} 從第 ${mv.pit+1} 盤播棋 → 第 ${r.land+1} 盤（${t==='A'?'天使':t==='D'?'惡魔':MC_COLOR_NAME[MC_IDX[t]]}），${mcName(st,r.owner)} ${MC_COLOR_NAME[mv.color]} +${r.count}`);
+  if(st.sc.some(x=>x.some(v=>v>=st.goal))) st.phase='end';
+  else mcNext(st);
+  return true;
+}
+// AI：評估每個盤子與「最後一枚是誰的」，依強度挑選
+function mcAI(st,lvl,rng){
+  const me=mcCur(st);
+  if(st.phase==='place'){
+    const ok=[...Array(14).keys()].filter(i=>st.pits[i].length<st.cap);
     let i=ok[Math.floor(rng()*ok.length)];
-    if(lvl!=='easy'){ const empty=ok.filter(i=>!pits[i].length); if(empty.length&&rng()<.6) i=empty[Math.floor(rng()*empty.length)]; }
-    place(i);
+    if(lvl!=='easy'){ const empty=ok.filter(i=>!st.pits[i].length); if(empty.length&&rng()<.6) i=empty[Math.floor(rng()*empty.length)]; }
+    return {type:'place',pit:i};
   }
-  function place(i){
-    pits[i].push(cur()); placed++;
-    if(placed>=4*n){ phase='sow'; tp=-1; addLog('棋子放完了，開始播棋！'); nextTurn(); return; }
-    tp++; draw(); schedule();
-  }
+  const cands=[];
+  for(let p=0;p<14;p++){ if(!st.pits[p].includes(me)) continue;
+    const h=st.pits[p];
+    for(const last of [...new Set(h)]){ const sq=h.slice(); sq.splice(sq.lastIndexOf(last),1); sq.push(last);
+      const r=mcSim(st,p,sq);
+      for(const c of r.opts){
+        const sc=st.sc[r.owner].slice(), before=mcS(sc); sc[c]+=r.count; const gain=mcS(sc)-before;
+        const val=r.owner===me?gain:(lvl==='hard'?-gain*0.6:0)+(lvl==='easy'?0:-0.2*r.count);
+        cands.push({type:'sow',pit:p,seq:sq,color:c,val});
+      } } }
+  if(lvl==='easy'&&rng()<.5) return cands[Math.floor(rng()*cands.length)];
+  cands.sort((a,b)=>b.val-a.val);
+  const top=cands.filter(c=>c.val>=cands[0].val-(lvl==='mid'?1:0));
+  return top[Math.floor(rng()*top.length)];
+}
+/* ---- 畫面：棋盤、操作區、分數表（練習、學生、老師共用） ---- */
+function mcChip(o,me,extra=''){ return `<span class="mchip ${extra}" style="background:${MC_PLAYER_COL[o%MC_PLAYER_COL.length]}">${o===me?'你':o+1}</span>`; }
+function mcBoardHTML(st,me,ui,opts={}){
+  const cur=mcCur(st), mine=st.phase!=='end'&&cur===me&&!ui.pending, canAct=mine&&!ui.hand;
+  const cells=[...Array(14).keys()].map(i=>{ const [r,c]=MC_GRID[i], t=MC_PITS[i];
+    const can=canAct&&(st.phase==='place'?st.pits[i].length<st.cap:st.pits[i].includes(me));
+    return `<div class="mpit t${t} ${can?'can':''} ${i===ui.from?'from':''}" data-p="${i}" style="grid-row:${r};grid-column:${c}">
+      <span class="mno">${i+1}${t==='A'?' 天使':t==='D'?' 惡魔':''}</span><div class="mstones">${st.pits[i].map(o=>mcChip(o,me)).join('')}</div></div>`; }).join('');
+  const who=st.phase==='end'?'本桌結束':cur===me?'輪到你':esc(mcName(st,cur));
+  return `<div class="mboard ${opts.compact?'compact':''}">${cells}<div class="mcenter"><div class="phase">${st.phase==='place'?`放棋 ${Math.min(st.placed+1,4*st.n)}/${4*st.n}`:st.phase==='sow'?'播棋階段':'已結束'}</div>
+    <div style="font-size:${opts.compact?15:20}px;font-weight:800;margin-top:4px;color:${st.phase==='end'?'var(--muted)':MC_PLAYER_COL[cur%MC_PLAYER_COL.length]}">${who}</div>
+    ${opts.timer?`<div class="mtimer" id="${opts.timer}"></div>`:''}<div class="muted" style="font-size:11px;margin-top:2px">任一色達 ${st.goal} 分結束</div></div></div>`;
+}
+function mcPanelHTML(st,me,ui){
+  const cur=mcCur(st), mine=st.phase!=='end'&&cur===me;
+  let h='';
+  if(ui.pending) h=`<div class="phase">送出中…</div>`;
+  else if(mine&&ui.hand){
+    const full=ui.seq.length===ui.hand.length, prev=full?mcSim(st,ui.from,ui.seq.map(i=>ui.hand[i])):null;
+    h=`<div class="phase">從第 ${ui.from+1} 盤拿起 ${ui.hand.length} 枚</div>
+      <p style="margin:6px 0;font-size:14px">依序點選放下順序（第 1 個放在第 ${(ui.from+1)%14+1} 盤）</p>
+      <div class="mhand">${ui.hand.map((o,i)=>`<button class="mpick" data-h="${i}" ${ui.seq.includes(i)?'disabled':''}>${mcChip(o,me)}</button>`).join('')}</div>
+      <div class="mseq">順序：${ui.seq.map(i=>mcChip(ui.hand[i],me)).join(' → ')||'<span class="muted">尚未選</span>'}</div>
+      ${prev?`<p style="margin:6px 0;font-size:14px">落在第 ${prev.land+1} 盤 → ${prev.owner===me?'你':esc(mcName(st,prev.owner))} 得 <b>${prev.count}</b> 分</p>`:''}
+      ${ui.tie?`<p style="margin:6px 0">同分，請選要加到哪一色：</p><div class="toolbar" style="justify-content:center">${ui.tie.map(c=>`<button class="btn small" data-tie="${c}">${MC_COLOR_NAME[c]}</button>`).join('')}</div>`
+        :`<div class="toolbar" style="justify-content:center;margin-top:6px"><button class="btn small ghost" data-act="reset">重排</button><button class="btn small ghost" data-act="cancel">換盤子</button><button class="btn small pri" data-act="go" ${full?'':'disabled'}>確定播棋</button></div>`}`;
+  } else if(mine) h=`<div class="phase">${st.phase==='place'?'點一個盤子放棋子（每盤最多 '+st.cap+' 枚）':'點一個有你棋子的盤子'}</div>`;
+  else if(st.phase!=='end') h=`<div class="muted">等待 ${esc(mcName(st,cur))}…</div>`;
+  return h+`<div class="mlog">${st.log.map(t=>`<div>${esc(t)}</div>`).join('')}</div>`;
+}
+function mcScoreHTML(st,me,sorted){
+  const rows=st.seats.map((p,i)=>({p,i})); if(sorted) rows.sort((a,b)=>mcS(st.sc[b.i])-mcS(st.sc[a.i]));
+  return `<table class="t" style="margin-top:10px"><tr><th>玩家</th><th style="color:#e27c7c">紅</th><th style="color:#7fb2ff">藍</th><th style="color:#7fd49a">綠</th><th>S</th></tr>
+    ${rows.map(({p,i})=>`<tr class="${i===me?'me':''} ${st.phase!=='end'&&i===mcCur(st)?'turn':''}"><td>${mcChip(i,me)} ${esc(p.name)}${p.bot?' <span class="muted" style="font-size:11px">AI</span>':''}</td>${st.sc[i].map(v=>`<td>${v}</td>`).join('')}<td><b>${mcS(st.sc[i])}</b></td></tr>`).join('')}</table>`;
+}
+// 綁定操作：submit(mv) 送出一步；redraw() 重畫
+function mcBind(root,st,me,ui,submit,redraw){
+  const finalize=()=>{ const sq=ui.seq.map(i=>ui.hand[i]), r=mcSim(st,ui.from,sq);
+    if(r.opts.length>1){ ui.tie=r.opts; return redraw(); }
+    send({type:'sow',pit:ui.from,seq:sq,color:r.opts[0]}); };
+  const send=mv=>{ ui.hand=null; ui.from=-1; ui.seq=[]; ui.tie=null; submit(mv); };
+  root.querySelectorAll('.mpit.can').forEach(el=>el.onclick=()=>{ const i=+el.dataset.p;
+    if(st.phase==='place') return send({type:'place',pit:i});
+    ui.hand=st.pits[i].slice(); ui.from=i; ui.seq=[]; ui.tie=null;
+    if(ui.hand.length===1){ ui.seq=[0]; return finalize(); }
+    redraw(); });
+  root.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{ ui.seq.push(+b.dataset.h); redraw(); });
+  root.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{ const a=b.dataset.act;
+    if(a==='reset'){ ui.seq=[]; ui.tie=null; } else if(a==='cancel'){ ui.hand=null; ui.from=-1; ui.seq=[]; ui.tie=null; } else if(a==='go') return finalize();
+    redraw(); });
+  root.querySelectorAll('[data-tie]').forEach(b=>b.onclick=()=>send({type:'sow',pit:ui.from,seq:ui.seq.map(i=>ui.hand[i]),color:+b.dataset.tie}));
+}
+/* ---- 練習：你＋AI，在這支手機上跑 ---- */
+function mancalaRun(cfg,onBack,timers){
+  const n=Math.min(10,Math.max(3,cfg.mplayers||4)), lvl=cfg.bot==='none'?'mid':cfg.bot, rng=seedRng(cfg.seed,9000);
+  const st=mcNewTable([{name:'你',bot:false},...[...Array(n-1)].map((_,i)=>({name:`AI ${i+1}`,bot:true}))],cfg.seed,0);
+  const ui={hand:null,from:-1,seq:[],tie:null};
+  const submit=mv=>{ if(!mcApply(st,mv)) return; draw(); schedule(); };
   function schedule(){
-    if(phase==='end'||!P[cur()].bot) return;
-    busy=true;
-    const t=setTimeout(()=>{ busy=false; if(phase==='place') aiPlace(); else if(phase==='sow') aiMove(); }, phase==='place'?350:900);
-    timers.push(t);
+    if(st.phase==='end'||!st.seats[mcCur(st)].bot) return;
+    timers.push(setTimeout(()=>submit(mcAI(st,lvl,rng)), st.phase==='place'?350:900));
   }
-  function chip(o,extra=''){ return `<span class="mchip ${extra}" style="background:${MC_PLAYER_COL[o]}">${o===0?'你':o}</span>`; }
   function draw(){
-    if(phase==='end') return drawEnd();
-    const me=cur(), mine=!P[me].bot;
-    let center='';
-    if(phase==='place') center=`<div class="phase">放棋 ${placed+1} / ${4*n}</div><h3 style="margin:6px 0">${mine?'輪到你：點一個盤子放棋子':P[me].name+' 放棋中…'}</h3><p class="muted" style="margin:0;font-size:13px">每盤最多 ${cap} 枚</p>`;
-    else if(mine&&hand){
-      const prev=seq.length===hand.length?simulate(from,seq.map(i=>hand[i])):null;
-      center=`<div class="phase">從第 ${from+1} 盤拿起 ${hand.length} 枚</div>
-        <p style="margin:6px 0;font-size:14px">依序點選放下順序（第 1 個放在第 ${(from+1)%14+1} 盤）</p>
-        <div class="mhand">${hand.map((o,i)=>`<button class="mpick" data-h="${i}" ${seq.includes(i)?'disabled':''}>${chip(o)}</button>`).join('')}</div>
-        <div class="mseq">順序：${seq.map(i=>chip(hand[i])).join(' → ')||'<span class="muted">尚未選</span>'}</div>
-        ${prev?`<p style="margin:6px 0;font-size:14px">落在第 ${prev.land+1} 盤 → ${P[prev.owner].name} 得 <b>${prev.count}</b> 分</p>`:''}
-        ${tieOpts?`<p style="margin:6px 0">同分，請選要加到哪一色：</p><div class="toolbar" style="justify-content:center">${tieOpts.map(c=>`<button class="btn small" data-tie="${c}">${MC_COLOR_NAME[c]}</button>`).join('')}</div>`
-          :`<div class="toolbar" style="justify-content:center;margin-top:6px"><button class="btn small ghost" id="mreset">重排</button><button class="btn small ghost" id="mcancel">換盤子</button><button class="btn small pri" id="mgo" ${seq.length===hand.length?'':'disabled'}>確定播棋</button></div>`}`;
-    } else center=`<div class="phase">播棋</div><h3 style="margin:6px 0">${mine?'輪到你：點一個有你棋子的盤子':P[me].name+' 思考中…'}</h3><p class="muted" style="margin:0;font-size:13px">任一色達 ${goal} 分結束</p>`;
-    center+=`<div class="mlog">${log.map(t=>`<div>${esc(t)}</div>`).join('')}</div>`;
-    const cells=[...Array(14).keys()].map(i=>{ const [r,c]=MC_GRID[i], t=MC_PITS[i];
-      const can=mine&&!hand&&(phase==='place'?pits[i].length<cap:pits[i].includes(0));
-      return `<div class="mpit t${t} ${can?'can':''} ${i===from?'from':''}" data-p="${i}" style="grid-row:${r};grid-column:${c}">
-        <span class="mno">${i+1}${t==='A'?' 天使':t==='D'?' 惡魔':''}</span><div class="mstones">${pits[i].map(o=>chip(o)).join('')}</div></div>`; }).join('');
+    if(st.phase==='end') return drawEnd();
     app.innerHTML=`<div class="card" style="max-width:720px;margin:0 auto;padding:12px">
       <div class="statline" style="margin-bottom:8px"><div class="phase">三色平衡 · ${n} 人局（你＋${n-1} 個 AI）</div><button class="btn small ghost" id="mquit">結束練習</button></div>
-      <div class="mboard">${cells}<div class="mcenter"><div class="phase">${phase==='place'?'放棋階段':'播棋階段'}</div><div style="font-size:20px;font-weight:800;margin-top:6px;color:${MC_PLAYER_COL[me]}">${mine?'輪到你':esc(P[me].name)}</div><div class="muted" style="font-size:12px;margin-top:4px">任一色達 ${goal} 分結束</div></div></div>
-      <div class="mpanel">${center}</div>
-      ${scoreTable()}</div>`;
+      ${mcBoardHTML(st,0,ui)}<div class="mpanel">${mcPanelHTML(st,0,ui)}</div>${mcScoreHTML(st,0)}</div>`;
     $('#mquit').onclick=onBack;
-    app.querySelectorAll('.mpit.can').forEach(el=>el.onclick=()=>{ const i=+el.dataset.p;
-      if(phase==='place') return place(i);
-      hand=pits[i].slice(); from=i; seq=[]; tieOpts=null;
-      if(hand.length===1) return choose();
-      draw(); });
-    app.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{ seq.push(+b.dataset.h); if(seq.length===hand.length) choose(true); else draw(); });
-    if($('#mreset')) $('#mreset').onclick=()=>{ seq=[]; tieOpts=null; draw(); };
-    if($('#mcancel')) $('#mcancel').onclick=()=>{ hand=null; from=-1; seq=[]; tieOpts=null; draw(); };
-    if($('#mgo')) $('#mgo').onclick=()=>choose();
-    app.querySelectorAll('[data-tie]').forEach(b=>b.onclick=()=>apply(from,seq.map(i=>hand[i]),+b.dataset.tie));
-  }
-  // 確定播棋：若落點是天使／惡魔且同分，讓玩家選顏色
-  function choose(previewOnly){
-    if(hand.length===1) seq=[0];
-    if(previewOnly) return draw();
-    const sq=seq.map(i=>hand[i]), r=simulate(from,sq);
-    if(r.opts.length>1){ tieOpts=r.opts; return draw(); }
-    apply(from,sq,r.opts[0]);
-  }
-  function scoreTable(sorted){
-    const rows=P.map((p,i)=>({p,i})); if(sorted) rows.sort((a,b)=>mcS(b.p.sc)-mcS(a.p.sc));
-    return `<table class="t" style="margin-top:10px"><tr><th>玩家</th><th style="color:#e27c7c">紅</th><th style="color:#7fb2ff">藍</th><th style="color:#7fd49a">綠</th><th>S</th></tr>
-      ${rows.map(({p,i})=>`<tr class="${i===0?'me':''} ${phase!=='end'&&i===cur()?'turn':''}"><td>${chip(i)} ${esc(p.name)}</td>${p.sc.map(v=>`<td>${v}</td>`).join('')}<td><b>${mcS(p.sc)}</b></td></tr>`).join('')}</table>`;
+    mcBind(app,st,0,ui,submit,draw);
   }
   function drawEnd(){
-    const rank=P.map((p,i)=>({i,p,s:mcS(p.sc)})).sort((a,b)=>b.s-a.s);
-    const myRank=rank.findIndex(x=>x.i===0)+1;
+    const rank=st.seats.map((p,i)=>i).sort((a,b)=>mcS(st.sc[b])-mcS(st.sc[a])), myRank=rank.indexOf(0)+1, sc=st.sc[0];
     app.innerHTML=`<div class="card center-card" style="max-width:640px;text-align:center">
-      <div class="phase">遊戲結束（有人某色達到 ${goal} 分）</div>
+      <div class="phase">遊戲結束（有人某色達到 ${st.goal} 分）</div>
       <div class="done-ring" style="margin:12px 0">${myRank===1?'🏆 你贏了！':`第 ${myRank} 名`}</div>
-      <p class="muted">你的 S = 2×${Math.min(...P[0].sc)} − ${Math.max(...P[0].sc)} = <b>${mcS(P[0].sc)}</b></p>
-      ${scoreTable(true)}
+      <p class="muted">你的 S = 2×${Math.min(...sc)} − ${Math.max(...sc)} = <b>${mcS(sc)}</b></p>
+      ${mcScoreHTML(st,0,true)}
       <div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri" id="again">再玩一局</button><button class="btn" id="back">換設定</button></div></div>`;
     $('#again').onclick=()=>{ cfg.seed=Math.floor(Math.random()*1e9); mancalaRun(cfg,onBack,timers); };
     $('#back').onclick=onBack;
   }
   draw(); schedule();
 }
+/* ---- 比賽：分桌與老師端主持 ---- */
+// 依每桌人數分桌，學生平均分到各桌，不足由 AI 補
+function mcMakeTables(room,seed){
+  const s=room.settings, size=Math.min(10,Math.max(3,s.tsize||5));
+  const humans=sortedPlayers(room).map(p=>({pid:p.id,name:p.name}));
+  const rng=seedRng(seed,8800); humans.sort(()=>rng()-.5);
+  const k=Math.max(1,Math.ceil(humans.length/size)), tables={}, assign={};
+  for(let t=0;t<k;t++){
+    const mine=humans.filter((_,i)=>i%k===t);
+    const seats=[...mine.map(h=>({name:h.name,pid:h.pid,bot:false})),...[...Array(size-mine.length)].map((_,i)=>({name:`AI ${i+1}`,bot:true}))];
+    const st=mcNewTable(seats,seed,t); st.turnAt=now()+COUNTDOWN_MS;
+    seats.forEach((p,si)=>{ if(p.pid) assign[p.pid]={t,s:si}; });
+    tables['t'+t]=JSON.stringify(st);
+  }
+  return {tables,assign};
+}
+// 老師端：處理學生送來的步、AI 回合、超時代下
+async function mcHostTick(code,room){
+  const mc=room.mc; if(!mc||!mc.tables) return;
+  const s=room.settings, t=now(), upd={}, lvl=s.bot==='none'?'mid':(s.bot||'mid');
+  for(const [key,json] of Object.entries(mc.tables)){
+    const st=JSON.parse(json);
+    if(st.phase==='end'||t<st.turnAt) continue;
+    const seat=mcCur(st), p=st.seats[seat], rng=seedRng(Math.floor(t)%1e9,st.tp+st.placed);
+    let mv=null;
+    const sent=mc.moves&&mc.moves[key];
+    if(sent){ upd[`rooms/${code}/mc/moves/${key}`]=null; if(sent.seat===seat&&sent.tp===st.tp&&sent.placed===st.placed) mv=sent.mv; }
+    if(!mv&&p.bot&&t>=st.turnAt+(st.phase==='place'?400:1100)) mv=mcAI(st,lvl,rng);
+    if(!mv&&!p.bot&&s.mtime&&t>=st.turnAt+s.mtime*1000){ mv=mcAI(st,'mid',rng); mv.auto=true; }
+    if(mv&&mcApply(st,mv)){ st.turnAt=t; upd[`rooms/${code}/mc/tables/${key}`]=JSON.stringify(st); }
+  }
+  // 所有桌都結束 → 整場結束
+  const states=Object.entries(mc.tables).map(([k,j])=>upd[`rooms/${code}/mc/tables/${k}`]?JSON.parse(upd[`rooms/${code}/mc/tables/${k}`]):JSON.parse(j));
+  if(states.every(x=>x.phase==='end')){ upd[`rooms/${code}/status`]='ended'; upd[`rooms/${code}/endedAt`]=t; }
+  if(Object.keys(upd).length) await DB.update(upd);
+}
+// 全班排名：所有真人依 S 排
+function mcClassRank(room){
+  const rows=[];
+  for(const [key,json] of Object.entries((room.mc&&room.mc.tables)||{})){ const st=JSON.parse(json), tn=+key.slice(1)+1;
+    st.seats.forEach((p,i)=>{ if(!p.bot) rows.push({name:p.name,pid:p.pid,table:tn,sc:st.sc[i],S:mcS(st.sc[i])}); }); }
+  return rows.sort((a,b)=>b.S-a.S);
+}
+function mcRankTable(rows,me){
+  let prev=null, rk=0;
+  return `<table class="t"><tr><th>名次</th><th>姓名</th><th>桌</th><th>紅／藍／綠</th><th>S</th></tr>${rows.map((r,i)=>{ if(r.S!==prev){ rk=i+1; prev=r.S; } return `<tr class="${r.pid===me?'me':''}"><td class="rk">${rk}</td><td>${esc(r.name)}</td><td>${r.table}</td><td>${r.sc.join('／')}</td><td><b>${r.S}</b></td></tr>`; }).join('')}</table>`;
+}
 
 function rulesHTML(game,s){
-  if(game==='mancala') return mcRulesHTML();
+  if(game==='mancala') return mcRulesHTML(s);
   if(game==='rect') return `<ul class="rules">
     <li>畫面出現一個數字方格和一個<b>目標數字</b>。</li>
     <li>數出「格子內數字總和<b>剛好等於</b>目標」的長方形有幾個（單一格、包含空格都算）。</li>
@@ -983,7 +1049,7 @@ function hostView(code){
   const isHost=localStorage.getItem('tlarena_host_'+code);
   let room=null, projector=false, lastKey='';
   app.innerHTML=`<div class="bigmsg muted">連線中…</div>`;
-  const off=DB.on(`rooms/${code}`,r=>{ room=r; render(true); });
+  const off=DB.on(`rooms/${code}`,r=>{ room=r; render(true); if(room&&isHost&&room.hostKey===isHost) hostTick(code,room); });
   cleanups.push(off);
   every(500,()=>{ if(room){ if(isHost&&room.hostKey===isHost) hostTick(code,room); render(false); } });
 
@@ -991,7 +1057,7 @@ function hostView(code){
     checkVersion(room);
     if(!room||!room.createdAt){ app.innerHTML=`<div class="card center-card"><h2>找不到房間 ${esc(code)}</h2><a class="btn" href="#/">回首頁</a></div>`; return; }
     const control=!!isHost&&room.hostKey===isHost;
-    const key=[room.status,room.game,room.poker?.round,room.poker?.phase].join('|');
+    const key=[room.status,room.game,room.poker?.round,room.poker?.phase].join('|')+(room.game==='mancala'&&room.mc?Object.values(room.mc.tables||{}).join('#'):'');
     // 大廳：資料一變就重畫；比賽中：只在階段改變時重畫，其餘只更新數字（保留老師展開的題目）
     if((full&&room.status==='lobby')||key!==lastKey){ lastKey=key; draw(control); }
     else live();
@@ -1027,6 +1093,7 @@ function hostView(code){
       app.querySelectorAll('[data-kick]').forEach(b=>b.onclick=()=>DB.update({[`rooms/${code}/players/${b.dataset.kick}`]:null}));
       app.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{ const g=b.dataset.g, c=room.settings.count, upd={[`rooms/${code}/game`]:g};
         if(g==='fence'&&room.game!=='fence') upd[`rooms/${code}/settings/count`]=2;
+        if(g==='mancala'){ if(!room.settings.tsize) upd[`rooms/${code}/settings/tsize`]=5; if(room.settings.mtime===undefined) upd[`rooms/${code}/settings/mtime`]=30; if(!room.settings.bot) upd[`rooms/${code}/settings/bot`]='mid'; }
         if(QLIMIT_DEFAULT[g]&&g!==room.game) upd[`rooms/${code}/settings/qlimit`]=qlDef(g,room.settings.diff);
         if(g!=='fence'&&room.game==='fence'&&c<3) upd[`rooms/${code}/settings/count`]=5;
         DB.update(upd); });
@@ -1053,7 +1120,19 @@ function hostView(code){
     if($('#proj')) $('#proj').onclick=()=>{ projector=!projector; draw(control); };
     if($('#endNow')) $('#endNow').onclick=()=>{ if(confirm('確定要現在結束比賽？')) DB.update({[`rooms/${code}/status`]:'ended',[`rooms/${code}/endedAt`]:now()}); };
     if($('#again')) $('#again').onclick=()=>resetRoom(code,room);
-    if(room.game==='poker') drawPokerHost(control); else { live(); buildQPanel(); }
+    if(room.game==='poker') drawPokerHost(control); else if(room.game==='mancala') drawMcHost(); else { live(); buildQPanel(); }
+  }
+  function drawMcHost(){
+    const body=$('#hostBody'), title=$('#hTitle'); const mc=room.mc||{};
+    const tables=Object.entries(mc.tables||{}).map(([k,j])=>({k,st:JSON.parse(j)})).sort((a,b)=>+a.k.slice(1)-+b.k.slice(1));
+    const done=tables.filter(x=>x.st.phase==='end').length;
+    title.textContent=room.status==='ended'?'最終排名（全班依 S 分數）':`${tables.length} 桌進行中 · 已結束 ${done} 桌`;
+    const rank=mcClassRank(room);
+    body.innerHTML=(room.status==='ended'?`<div class="card">${mcRankTable(rank,null)}</div>`:'')
+      +`<div class="mtables">${tables.map(({k,st})=>`<div class="card mtable"><div class="statline" style="margin-bottom:6px"><h3 style="margin:0">第 ${+k.slice(1)+1} 桌</h3><span class="muted" style="font-size:12px">${st.n} 人</span></div>
+        ${mcBoardHTML(st,-1,{},{compact:true,timer:'mt_'+k})}${mcScoreHTML(st,-1,st.phase==='end')}</div>`).join('')}</div>`
+      +(room.status==='playing'?`<div class="card" style="margin-top:14px"><h3>目前全班排名（依 S）</h3>${mcRankTable(rank,null)}</div>`:'');
+    liveMcTimers(room,body);
   }
   function buildQPanel(){
     const el=$('#qPanel'); if(!el) return;
@@ -1068,6 +1147,7 @@ function hostView(code){
   function live(){
     if(!room||room.status==='lobby') return;
     if(room.game==='poker') return livePokerHost();
+    if(room.game==='mancala') return liveMcTimers(room,$('#hostBody'));
     const rows=timedRows(room), done=rows.filter(r=>r.finished).length, t=now();
     const title=$('#hTitle'), body=$('#hostBody'); if(!title||!body) return;
     if(room.status==='playing'&&t<room.startAt){ title.textContent='準備開始'; body.innerHTML=`<div class="bigmsg"><div class="n">${Math.ceil((room.startAt-t)/1000)}</div></div>`; return; }
@@ -1117,6 +1197,7 @@ function hostView(code){
 }
 function settingsHTML(game,s,control){
   const sel=(k,label,opts)=>`<div><label class="f" style="margin-top:0">${label}</label><select data-s="${k}" ${control?'':'disabled'}>${opts.map(([v,t])=>`<option value="${v}" ${String(s[k])===String(v)?'selected':''}>${t}</option>`).join('')}</select></div>`;
+  if(game==='mancala') return sel('tsize','每桌人數',[3,4,5,6,7,8,9,10].map(n=>[n,n+' 人']))+sel('mtime','每步限時',[[15,'15 秒'],[30,'30 秒'],[60,'1 分鐘'],[0,'不限']])+sel('bot','補位 AI 強度',[['easy','🤖 新手'],['mid','🤖 高手'],['hard','🤖 大師']]);
   if(game==='poker') return sel('rounds','局數',[[3,'3 局'],[5,'5 局'],[7,'7 局'],[10,'10 局']])+sel('memo','記憶時間',[[10,'10 秒'],[15,'15 秒'],[20,'20 秒']]);
   return (game==='cube'?sel('ctype','題型',[['mix','綜合（輪流出）'],['count','數方塊'],['views','三視圖最多／最少'],['paint','塗色方塊']]):'')
     +sel('count','題數',(game==='fence'?[1,2,3,4,5]:[3,4,5,6,7,8,9,10]).map(n=>[n,n+' 題']))
@@ -1140,6 +1221,20 @@ function pokerTotalTable(room,me){
 
 const qLimitMs=s=>(s.qlimit||QLIMIT_DEFAULT.rect)*1000;
 const fmtLimit=s=>{ const v=s.qlimit||90; return v%60?(v<60?v+' 秒':(v/60)+' 分鐘'):(v/60)+' 分鐘'; };
+// 三色平衡：每桌目前這一步的倒數
+function liveMcTimers(room,root){
+  if(!root||!room.mc||!room.mc.tables) return;
+  const s=room.settings, t=now();
+  for(const [k,j] of Object.entries(room.mc.tables)){
+    const el=root.querySelector('#mt_'+k)||(root.querySelector('#mtimer')&&root.querySelector('#mtimer').dataset.k===k?root.querySelector('#mtimer'):null); if(!el) continue;
+    const st=JSON.parse(j);
+    if(st.phase==='end'){ el.textContent=''; continue; }
+    if(t<st.turnAt){ el.textContent=`${Math.ceil((st.turnAt-t)/1000)} 秒後開始`; continue; }
+    const seat=mcCur(st);
+    el.textContent=st.seats[seat].bot||!s.mtime?'':`⏱ ${Math.max(0,Math.ceil((st.turnAt+s.mtime*1000-t)/1000))} 秒`;
+    el.classList.toggle('urgent',!st.seats[seat].bot&&!!s.mtime&&st.turnAt+s.mtime*1000-t<8000);
+  }
+}
 /* ---------------- 版本檢查 ---------------- */
 function checkVersion(room){
   const bar=$('#verBar'); if(!bar) return;
@@ -1160,10 +1255,11 @@ async function startGame(code,room){
   upd[`rooms/${code}/endedAt`]=null;
   for(const id of Object.keys(room.players||{})) for(const k of ['solved','qi','skipped','skipPen','wrong','lastAt','finishAt','pts']) upd[`rooms/${code}/players/${id}/${k}`]=null;
   upd[`rooms/${code}/poker`]= room.game==='poker'?{round:1,phase:'memo',phaseAt:t+COUNTDOWN_MS}:null;
+  upd[`rooms/${code}/mc`]= room.game==='mancala'?mcMakeTables(room,seed):null;
   await DB.update(upd);
 }
 async function resetRoom(code,room){
-  const upd={[`rooms/${code}/status`]:'lobby',[`rooms/${code}/poker`]:null,[`rooms/${code}/startAt`]:null,[`rooms/${code}/endedAt`]:null};
+  const upd={[`rooms/${code}/status`]:'lobby',[`rooms/${code}/poker`]:null,[`rooms/${code}/mc`]:null,[`rooms/${code}/startAt`]:null,[`rooms/${code}/endedAt`]:null};
   for(const id of Object.keys(room.players||{})) for(const k of ['solved','qi','skipped','skipPen','wrong','lastAt','finishAt','pts']) upd[`rooms/${code}/players/${id}/${k}`]=null;
   await DB.update(upd);
 }
@@ -1173,7 +1269,8 @@ async function hostTick(code,room){
   tickBusy=true;
   try{
     const t=now(), s=room.settings;
-    if(GAMES[room.game].timed){
+    if(room.game==='mancala') await mcHostTick(code,room);
+    else if(GAMES[room.game].timed){
       const ps=Object.values(room.players||{});
       const deadline=s.limit?room.startAt+s.limit*60000:Infinity;
       if(t>=room.startAt&&((ps.length&&ps.every(p=>p.finishAt))||t>=deadline))
@@ -1241,7 +1338,7 @@ function practiceView(){
   function practiceSettings(){
     const sel=sel2;
     if(cfg.game==='mancala'&&cfg.bot==='none') cfg.bot='mid';
-    if(cfg.game==='mancala') return sel('mplayers','人數（你＋AI）',[[3,'3 人'],[4,'4 人'],[5,'5 人'],[6,'6 人'],[7,'7 人']])+sel('bot','AI 強度',[['easy','🤖 新手'],['mid','🤖 高手'],['hard','🤖 大師']]);
+    if(cfg.game==='mancala') return sel('mplayers','人數（你＋AI）',[3,4,5,6,7,8,9,10].map(n=>[n,n+' 人']))+sel('bot','AI 強度',[['easy','🤖 新手'],['mid','🤖 高手'],['hard','🤖 大師']]);
     if(cfg.game==='poker') return sel('rounds','局數',[[3,'3 局'],[5,'5 局'],[10,'10 局']])+sel('memo','記憶時間',[[10,'10 秒'],[15,'15 秒'],[20,'20 秒']])+botSel();
     return (cfg.game==='cube'?sel('ctype','題型',[['mix','綜合（輪流出）'],['count','數方塊'],['views','三視圖最多／最少'],['paint','塗色方塊']]):'')
       +sel('count','題數',(cfg.game==='fence'?[1,2,3,4,5]:[3,5,8,10]).map(n=>[n,n+' 題']))+sel('diff','難度',[['easy','簡單'],['normal','普通'],['hard','困難']])+sel('qlimit','每題限時',QLIMIT_OPTS)+botSel();
@@ -1395,9 +1492,33 @@ function playView(code){
     if(room.status==='playing'&&GAMES[room.game].timed){ key+= t<room.startAt?'|cd':'|q'+(p.qi??p.solved??0)+(p.finishAt?'|done':'')+(isTimeUp()?'|up':''); }
     if(room.game==='poker'&&room.poker){ const P=room.poker; key+='|'+P.round+'|'+P.phase+(P.phase==='memo'&&t<P.phaseAt?'|w':'')+(P.picks&&P.picks['r'+P.round]&&P.picks['r'+P.round][me]?'|sub':''); }
     if(room.status==='lobby') key+='|'+JSON.stringify(room.settings)+Object.keys(room.players).length;
+    if(room.game==='mancala'&&room.mc){ const a=room.mc.assign&&room.mc.assign[me]; key+='|'+(a?room.mc.tables['t'+a.t]:'none')+(room.status==='ended'?Object.values(room.mc.tables).join('#'):''); }
     if(key!==lastKey){ lastKey=key; draw(p); } else if(full||true) live(p);
   }
   function isTimeUp(){ const s=room.settings; return s.limit&&now()>=room.startAt+s.limit*60000; }
+  // 三色平衡：學生端只送「這一步」，由老師端驗證後套用
+  const mcUI={hand:null,from:-1,seq:[],tie:null,pending:false}; let mcLastStep='';
+  function drawMc(p){
+    const a=room.mc&&room.mc.assign&&room.mc.assign[me];
+    if(room.status==='ended'){
+      const rank=mcClassRank(room), i=rank.findIndex(r=>r.pid===me), mine=rank[i];
+      app.innerHTML=`<div class="card center-card" style="max-width:640px;text-align:center"><div class="phase">比賽結束 · 全班依 S 排名</div>
+        ${mine?`<div class="done-ring" style="margin:10px 0">第 ${i+1} 名</div><p class="muted">你的 S = 2×${Math.min(...mine.sc)} − ${Math.max(...mine.sc)} = <b>${mine.S}</b>（第 ${mine.table} 桌）</p>`:''}
+        ${mcRankTable(rank,me)}</div>`; return;
+    }
+    if(!a){ app.innerHTML=`<div class="card center-card"><h2>你這一場沒有被分到桌</h2><p class="muted">比賽開始後才加入的同學，請等下一場。</p></div>`; return; }
+    const st=JSON.parse(room.mc.tables['t'+a.t]), step=st.tp+'/'+st.placed+'/'+st.phase;
+    if(step!==mcLastStep){ mcLastStep=step; Object.assign(mcUI,{hand:null,from:-1,seq:[],tie:null,pending:false}); }
+    if(now()<st.turnAt){ app.innerHTML=`<div class="bigmsg"><p class="muted">三色平衡 · 第 ${a.t+1} 桌</p><div class="n" id="cd">3</div></div>`; const iv=setInterval(()=>{ const left=st.turnAt-now(); const el=$('#cd'); if(left<=0||!el){ clearInterval(iv); lastKey=''; render(true); } else el.textContent=Math.ceil(left/1000); },200); cleanups.push(()=>clearInterval(iv)); return; }
+    const redraw=()=>{
+      app.innerHTML=`<div class="card" style="max-width:720px;margin:0 auto;padding:12px">
+        <div class="statline" style="margin-bottom:8px"><div class="phase">三色平衡 · 第 ${a.t+1} 桌（${st.n} 人）</div><span class="mtimer" id="mtimer" data-k="t${a.t}"></span></div>
+        ${mcBoardHTML(st,a.s,mcUI)}<div class="mpanel">${st.phase==='end'?'<div class="phase">本桌結束，等待其他桌…</div>':mcPanelHTML(st,a.s,mcUI)}</div>${mcScoreHTML(st,a.s,st.phase==='end')}</div>`;
+      mcBind(app,st,a.s,mcUI,async mv=>{ mcUI.pending=true; redraw(); setTimeout(()=>{ if(mcUI.pending){ mcUI.pending=false; lastKey=''; render(true); } },4000); await DB.update({[`rooms/${code}/mc/moves/t${a.t}`]:{seat:a.s,tp:st.tp,placed:st.placed,mv}}); },redraw);
+      liveMcTimers(room,app);
+    };
+    redraw();
+  }
   function qStartOf(p){ return Math.max(room.startAt||0, p.lastAt||0); }
   let skipping=-1;
   // 放棄或超時：這題算沒答對，用時補足到「該題限時」
@@ -1423,6 +1544,7 @@ function playView(code){
       return;
     }
     if(room.game==='poker') return drawPoker(p);
+    if(room.game==='mancala') return drawMc(p);
     const t=now();
     if(room.status==='playing'&&t<room.startAt){ app.innerHTML=`<div class="bigmsg"><p class="muted">${g.name} · 準備</p><div class="n" id="cd"></div></div>`; live(p); return; }
     if(room.status==='ended'){
@@ -1468,6 +1590,7 @@ function playView(code){
     const t=now(), s=room.settings;
     const cd=$('#cd'); if(cd&&room.startAt) cd.textContent=Math.max(1,Math.ceil((room.startAt-t)/1000));
     if(room.game==='poker') return livePoker(p);
+    if(room.game==='mancala') return liveMcTimers(room,app);
     const tm=$('#tm'); if(tm){ const pen=(p.wrong||0)*PENALTY_MS+(p.skipPen||0); tm.textContent=fmt(t-room.startAt+pen); const pn=$('#pn'); if(pn) pn.textContent=pen?`（含罰 ${Math.round(pen/1000)} 秒）`:''; }
     const ql=$('#ql'); if(ql&&!p.finishAt){ const qi=p.qi??p.solved??0, left=qStartOf(p)+qLimitMs(s)-t;
       ql.textContent=`本題剩 ${fmt(left)}`; ql.classList.toggle('urgent',left<15000);
