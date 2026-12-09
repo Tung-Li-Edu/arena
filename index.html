@@ -122,6 +122,22 @@ table.t tr.me td{background:#2a2516}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .banner{background:#2a2516;border:1px solid #6b5330;color:var(--gold);padding:10px 14px;border-radius:12px;font-size:14px;margin-bottom:14px}
 .hidden{display:none!important}
+.mboard{display:grid;grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(4,minmax(74px,auto));gap:6px}
+.mpit{border-radius:10px;padding:4px 5px;border:2px solid transparent;display:flex;flex-direction:column;min-height:74px}
+.mpit.tR{background:#5a3438;border-color:#a8565c}.mpit.tB{background:#253c5a;border-color:#5b86b8}.mpit.tG{background:#264a3c;border-color:#5ca27e}
+.mpit.tA{background:#e9dcbd;border-color:#f3e4b3;color:#2a1a05}.mpit.tD{background:#2a2433;border-color:#9a7cb8}
+.mpit.can{cursor:pointer;box-shadow:0 0 0 3px var(--gold)}.mpit.from{box-shadow:0 0 0 3px #fff}
+.mno{font-size:12px;font-weight:700;opacity:.85}
+.mstones{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px}
+.mchip{display:inline-grid;place-items:center;min-width:22px;height:22px;border-radius:50%;font-size:11px;font-weight:800;color:#111;padding:0 2px}
+.mcenter{grid-row:2/4;grid-column:2/5;background:var(--bg2);border-radius:12px;padding:10px;text-align:center;display:flex;flex-direction:column;justify-content:center}
+.mpanel{background:var(--bg2);border-radius:12px;padding:10px;text-align:center;margin-top:8px}
+.mhand{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:6px 0}
+.mpick{border:0;background:transparent;padding:2px}.mpick .mchip{min-width:30px;height:30px;font-size:13px}.mpick:disabled{opacity:.25}
+.mseq{font-size:13px;margin:4px 0}.mseq .mchip{vertical-align:middle}
+.mlog{font-size:12px;color:var(--muted);margin-top:8px;text-align:left;line-height:1.5}
+tr.turn td{background:#1c2c4a}
+@media (max-width:480px){.mboard{gap:4px;grid-template-rows:repeat(4,minmax(64px,auto))}.mpit{min-height:64px;padding:3px}.mchip{min-width:18px;height:18px;font-size:10px}.mcenter{padding:6px}.mcenter h3{font-size:14px}}
 .ansline{text-align:center;font-size:17px;margin:4px 0 10px}
 .ansline b{color:var(--gold);font-size:24px}
 .qleft{font-size:14px;font-weight:600;color:var(--muted);margin-left:6px}
@@ -165,7 +181,7 @@ const FIREBASE_CONFIG = {
   appId: "1:162524103301:web:79ccd10e7f8083dd3f5fec"
 };
 
-const APP_VERSION = '2026.12.08-7'; // 每次更新網站都要改，用來偵測老師與學生的網頁版本不一致
+const APP_VERSION = '2026.12.09-1'; // 每次更新網站都要改，用來偵測老師與學生的網頁版本不一致
 const MAX_PLAYERS = 20;
 const PENALTY_MS = 10000;          // 答錯罰 10 秒
 const POKER_PICK_MS = 60000;       // 記憶撲克：選牌時間
@@ -177,6 +193,7 @@ const GAMES = {
   cube: { name:'數方塊', desc:'立體圖、三視圖、塗色方塊', timed:true },
   fence:{ name:'圍籬笆', desc:'用數字推理，連出一圈籬笆', timed:true },
   poker:{ name:'記憶撲克', desc:'記住 16 張牌，組出最大牌型', timed:false },
+  mancala:{ name:'三色平衡', desc:'播棋策略：三色分數要平衡（練習對 AI）', timed:false, practiceOnly:true },
 };
 const DIFF_NAME = { easy:'簡單', normal:'普通', hard:'困難' };
 const DEFAULT_SETTINGS = { count:5, diff:'normal', limit:10, rounds:5, memo:20, ctype:'mix', qlimit:90 };
@@ -782,7 +799,161 @@ async function joinRoom(code,name){
 }
 
 /* ---------------- 規則說明 ---------------- */
+/* ---------------- 三色平衡（玩法參考同德數理資優班「平衡播棋」，目前只有練習對 AI） ---------------- */
+// 14 個盤子順時針編號 1～14（程式內 0～13）。R 紅、B 藍、G 綠、A 天使、D 惡魔
+const MC_PITS=['R','B','G','R','B','A','G','R','B','G','R','B','D','G'];
+const MC_COLOR_NAME=['紅','藍','綠'];
+const MC_IDX={R:0,B:1,G:2};
+const MC_PLAYER_COL=['#f0c27b','#7fb2ff','#ff9f7a','#9be37d','#d59bff','#5fd4c4','#ff7ab8'];
+// 棋盤排成一圈：上排 13 14 1 2 3、右邊 4 5、下排 10 9 8 7 6、左邊 12 11
+const MC_GRID={12:[1,1],13:[1,2],0:[1,3],1:[1,4],2:[1,5],3:[2,5],4:[3,5],5:[4,5],6:[4,4],7:[4,3],8:[4,2],9:[4,1],10:[3,1],11:[2,1]};
+const mcS=sc=>2*Math.min(...sc)-Math.max(...sc);
+function mcRulesHTML(){
+  return `<ul class="rules">
+    <li><b>放棋：</b>抽籤決定順序，每人 4 枚棋子，一輪放一枚，共四輪。每盤最多 2 枚。</li>
+    <li><b>播棋：</b>選一個有自己棋子的盤子，拿起盤內<b>全部</b>棋子（包括別人的），由你決定放下順序，從下一盤開始順時針每盤放一枚。</li>
+    <li><b>得分：</b>最後一枚棋子的主人得分，分數＝落點盤內的棋子數（含剛放的那枚），棋子留在原盤。紅、藍、綠盤加到該顏色；<b>天使</b>加到得分者目前最低的顏色，<b>惡魔</b>加到最高的顏色；同分時由播棋的人選。</li>
+    <li><b>結束：</b>任何人任一顏色達到「總人數 × 5」分立刻結束。最終分數 S＝2×最低色 − 最高色，最高者獲勝。三色越平衡越好！</li>
+    <li class="muted" style="font-size:13px">玩法參考同德數理資優班「平衡播棋」。</li></ul>`;
+}
+function mancalaRun(cfg,onBack,timers){
+  const n=cfg.mplayers||4, cap=n<=7?2:3, goal=n*5, lvl=cfg.bot==='none'?'mid':cfg.bot;
+  const rng=seedRng(cfg.seed,9000);
+  const names=['你',...[...Array(n-1)].map((_,i)=>`AI ${i+1}`)];
+  const P=names.map((nm,i)=>({name:nm,bot:i>0,sc:[0,0,0]}));
+  const order=[...Array(n).keys()].sort(()=>rng()-.5);
+  const pits=[...Array(14)].map(()=>[]);
+  let phase='place', tp=0, placed=0, hand=null, from=-1, seq=[], tieOpts=null, log=[], busy=false;
+  const cur=()=>order[tp%n];
+  const hasStone=pl=>pits.some(p=>p.includes(pl));
+  const addLog=t=>{ log.unshift(t); log=log.slice(0,4); };
+  // 模擬一次播棋（不改變真實盤面），回傳落點與得分資訊
+  function simulate(p,sq){
+    const tmp=pits.map(x=>x.slice()); tmp[p]=[];
+    let pos=p; for(const o of sq){ pos=(pos+1)%14; tmp[pos].push(o); }
+    const owner=sq[sq.length-1], count=tmp[pos].length, t=MC_PITS[pos], sc=P[owner].sc;
+    let opts;
+    if(MC_IDX[t]!==undefined) opts=[MC_IDX[t]];
+    else { const v=t==='A'?Math.min(...sc):Math.max(...sc); opts=[0,1,2].filter(c=>sc[c]===v); }
+    return {tmp,land:pos,owner,count,opts};
+  }
+  function apply(p,sq,color){
+    const r=simulate(p,sq);
+    for(let i=0;i<14;i++) pits[i]=r.tmp[i];
+    P[r.owner].sc[color]+=r.count;
+    const t=MC_PITS[r.land];
+    addLog(`${P[cur()].name} 從第 ${p+1} 盤播棋 → 落在第 ${r.land+1} 盤（${t==='A'?'天使':t==='D'?'惡魔':MC_COLOR_NAME[MC_IDX[t]]}），${P[r.owner].name} ${MC_COLOR_NAME[color]} +${r.count}`);
+    if(P.some(x=>x.sc.some(v=>v>=goal))){ phase='end'; draw(); return; }
+    nextTurn();
+  }
+  function nextTurn(){
+    for(let k=0;k<n;k++){ tp++; if(hasStone(cur())) break; }
+    hand=null; from=-1; seq=[]; tieOpts=null; draw(); schedule();
+  }
+  // AI：評估每個盤子與「最後一枚是誰的」，依強度挑選
+  function aiMove(){
+    const me=cur(), cands=[];
+    for(let p=0;p<14;p++){ if(!pits[p].includes(me)) continue;
+      const h=pits[p], owners=[...new Set(h)];
+      for(const last of owners){ const sq=h.slice(); sq.splice(sq.lastIndexOf(last),1); sq.push(last);
+        const r=simulate(p,sq);
+        for(const c of r.opts){
+          const sc=P[r.owner].sc.slice(); const before=mcS(sc); sc[c]+=r.count; const gain=mcS(sc)-before;
+          const val=r.owner===me?gain:(lvl==='hard'?-gain*0.6:0)+(lvl==='easy'?0:-0.2*r.count);
+          cands.push({p,sq,c,val,owner:r.owner});
+        } } }
+    if(!cands.length) return nextTurn();
+    // 天使／惡魔同分時，自己得分就選對自己最好的，別人得分就選對他最差的（已含在 val）
+    let pick;
+    if(lvl==='easy'&&rng()<.5) pick=cands[Math.floor(rng()*cands.length)];
+    else { cands.sort((a,b)=>b.val-a.val); const top=cands.filter(c=>c.val>=cands[0].val-(lvl==='mid'?1:0)); pick=top[Math.floor(rng()*top.length)]; }
+    apply(pick.p,pick.sq,pick.c);
+  }
+  function aiPlace(){
+    const ok=[...Array(14).keys()].filter(i=>pits[i].length<cap);
+    let i=ok[Math.floor(rng()*ok.length)];
+    if(lvl!=='easy'){ const empty=ok.filter(i=>!pits[i].length); if(empty.length&&rng()<.6) i=empty[Math.floor(rng()*empty.length)]; }
+    place(i);
+  }
+  function place(i){
+    pits[i].push(cur()); placed++;
+    if(placed>=4*n){ phase='sow'; tp=-1; addLog('棋子放完了，開始播棋！'); nextTurn(); return; }
+    tp++; draw(); schedule();
+  }
+  function schedule(){
+    if(phase==='end'||!P[cur()].bot) return;
+    busy=true;
+    const t=setTimeout(()=>{ busy=false; if(phase==='place') aiPlace(); else if(phase==='sow') aiMove(); }, phase==='place'?350:900);
+    timers.push(t);
+  }
+  function chip(o,extra=''){ return `<span class="mchip ${extra}" style="background:${MC_PLAYER_COL[o]}">${o===0?'你':o}</span>`; }
+  function draw(){
+    if(phase==='end') return drawEnd();
+    const me=cur(), mine=!P[me].bot;
+    let center='';
+    if(phase==='place') center=`<div class="phase">放棋 ${placed+1} / ${4*n}</div><h3 style="margin:6px 0">${mine?'輪到你：點一個盤子放棋子':P[me].name+' 放棋中…'}</h3><p class="muted" style="margin:0;font-size:13px">每盤最多 ${cap} 枚</p>`;
+    else if(mine&&hand){
+      const prev=seq.length===hand.length?simulate(from,seq.map(i=>hand[i])):null;
+      center=`<div class="phase">從第 ${from+1} 盤拿起 ${hand.length} 枚</div>
+        <p style="margin:6px 0;font-size:14px">依序點選放下順序（第 1 個放在第 ${(from+1)%14+1} 盤）</p>
+        <div class="mhand">${hand.map((o,i)=>`<button class="mpick" data-h="${i}" ${seq.includes(i)?'disabled':''}>${chip(o)}</button>`).join('')}</div>
+        <div class="mseq">順序：${seq.map(i=>chip(hand[i])).join(' → ')||'<span class="muted">尚未選</span>'}</div>
+        ${prev?`<p style="margin:6px 0;font-size:14px">落在第 ${prev.land+1} 盤 → ${P[prev.owner].name} 得 <b>${prev.count}</b> 分</p>`:''}
+        ${tieOpts?`<p style="margin:6px 0">同分，請選要加到哪一色：</p><div class="toolbar" style="justify-content:center">${tieOpts.map(c=>`<button class="btn small" data-tie="${c}">${MC_COLOR_NAME[c]}</button>`).join('')}</div>`
+          :`<div class="toolbar" style="justify-content:center;margin-top:6px"><button class="btn small ghost" id="mreset">重排</button><button class="btn small ghost" id="mcancel">換盤子</button><button class="btn small pri" id="mgo" ${seq.length===hand.length?'':'disabled'}>確定播棋</button></div>`}`;
+    } else center=`<div class="phase">播棋</div><h3 style="margin:6px 0">${mine?'輪到你：點一個有你棋子的盤子':P[me].name+' 思考中…'}</h3><p class="muted" style="margin:0;font-size:13px">任一色達 ${goal} 分結束</p>`;
+    center+=`<div class="mlog">${log.map(t=>`<div>${esc(t)}</div>`).join('')}</div>`;
+    const cells=[...Array(14).keys()].map(i=>{ const [r,c]=MC_GRID[i], t=MC_PITS[i];
+      const can=mine&&!hand&&(phase==='place'?pits[i].length<cap:pits[i].includes(0));
+      return `<div class="mpit t${t} ${can?'can':''} ${i===from?'from':''}" data-p="${i}" style="grid-row:${r};grid-column:${c}">
+        <span class="mno">${i+1}${t==='A'?' 天使':t==='D'?' 惡魔':''}</span><div class="mstones">${pits[i].map(o=>chip(o)).join('')}</div></div>`; }).join('');
+    app.innerHTML=`<div class="card" style="max-width:720px;margin:0 auto;padding:12px">
+      <div class="statline" style="margin-bottom:8px"><div class="phase">三色平衡 · ${n} 人局（你＋${n-1} 個 AI）</div><button class="btn small ghost" id="mquit">結束練習</button></div>
+      <div class="mboard">${cells}<div class="mcenter"><div class="phase">${phase==='place'?'放棋階段':'播棋階段'}</div><div style="font-size:20px;font-weight:800;margin-top:6px;color:${MC_PLAYER_COL[me]}">${mine?'輪到你':esc(P[me].name)}</div><div class="muted" style="font-size:12px;margin-top:4px">任一色達 ${goal} 分結束</div></div></div>
+      <div class="mpanel">${center}</div>
+      ${scoreTable()}</div>`;
+    $('#mquit').onclick=onBack;
+    app.querySelectorAll('.mpit.can').forEach(el=>el.onclick=()=>{ const i=+el.dataset.p;
+      if(phase==='place') return place(i);
+      hand=pits[i].slice(); from=i; seq=[]; tieOpts=null;
+      if(hand.length===1) return choose();
+      draw(); });
+    app.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{ seq.push(+b.dataset.h); if(seq.length===hand.length) choose(true); else draw(); });
+    if($('#mreset')) $('#mreset').onclick=()=>{ seq=[]; tieOpts=null; draw(); };
+    if($('#mcancel')) $('#mcancel').onclick=()=>{ hand=null; from=-1; seq=[]; tieOpts=null; draw(); };
+    if($('#mgo')) $('#mgo').onclick=()=>choose();
+    app.querySelectorAll('[data-tie]').forEach(b=>b.onclick=()=>apply(from,seq.map(i=>hand[i]),+b.dataset.tie));
+  }
+  // 確定播棋：若落點是天使／惡魔且同分，讓玩家選顏色
+  function choose(previewOnly){
+    if(hand.length===1) seq=[0];
+    if(previewOnly) return draw();
+    const sq=seq.map(i=>hand[i]), r=simulate(from,sq);
+    if(r.opts.length>1){ tieOpts=r.opts; return draw(); }
+    apply(from,sq,r.opts[0]);
+  }
+  function scoreTable(sorted){
+    const rows=P.map((p,i)=>({p,i})); if(sorted) rows.sort((a,b)=>mcS(b.p.sc)-mcS(a.p.sc));
+    return `<table class="t" style="margin-top:10px"><tr><th>玩家</th><th style="color:#e27c7c">紅</th><th style="color:#7fb2ff">藍</th><th style="color:#7fd49a">綠</th><th>S</th></tr>
+      ${rows.map(({p,i})=>`<tr class="${i===0?'me':''} ${phase!=='end'&&i===cur()?'turn':''}"><td>${chip(i)} ${esc(p.name)}</td>${p.sc.map(v=>`<td>${v}</td>`).join('')}<td><b>${mcS(p.sc)}</b></td></tr>`).join('')}</table>`;
+  }
+  function drawEnd(){
+    const rank=P.map((p,i)=>({i,p,s:mcS(p.sc)})).sort((a,b)=>b.s-a.s);
+    const myRank=rank.findIndex(x=>x.i===0)+1;
+    app.innerHTML=`<div class="card center-card" style="max-width:640px;text-align:center">
+      <div class="phase">遊戲結束（有人某色達到 ${goal} 分）</div>
+      <div class="done-ring" style="margin:12px 0">${myRank===1?'🏆 你贏了！':`第 ${myRank} 名`}</div>
+      <p class="muted">你的 S = 2×${Math.min(...P[0].sc)} − ${Math.max(...P[0].sc)} = <b>${mcS(P[0].sc)}</b></p>
+      ${scoreTable(true)}
+      <div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri" id="again">再玩一局</button><button class="btn" id="back">換設定</button></div></div>`;
+    $('#again').onclick=()=>{ cfg.seed=Math.floor(Math.random()*1e9); mancalaRun(cfg,onBack,timers); };
+    $('#back').onclick=onBack;
+  }
+  draw(); schedule();
+}
+
 function rulesHTML(game,s){
+  if(game==='mancala') return mcRulesHTML();
   if(game==='rect') return `<ul class="rules">
     <li>畫面出現一個數字方格和一個<b>目標數字</b>。</li>
     <li>數出「格子內數字總和<b>剛好等於</b>目標」的長方形有幾個（單一格、包含空格都算）。</li>
@@ -846,7 +1017,7 @@ function hostView(code){
       </div>
       <div class="card" style="margin-top:14px">
         <h2>選擇遊戲</h2>
-        <div class="games">${Object.entries(GAMES).map(([k,g])=>`<button class="gopt ${room.game===k?'on':''}" data-g="${k}" ${control?'':'disabled'}><b>${g.name}</b><span>${g.desc}</span></button>`).join('')}</div>
+        <div class="games">${Object.entries(GAMES).filter(([,g])=>!g.practiceOnly).map(([k,g])=>`<button class="gopt ${room.game===k?'on':''}" data-g="${k}" ${control?'':'disabled'}><b>${g.name}</b><span>${g.desc}</span></button>`).join('')}</div>
         <div class="settings">${settingsHTML(room.game,s,control)}</div>
         <div style="margin-top:16px">${rulesHTML(room.game,s)}</div>
         ${control?`<button class="btn pri block" id="start" ${players.length?'':'disabled'}>開始比賽（${players.length} 人）</button>`:''}
@@ -1039,6 +1210,7 @@ function practiceView(){
   if(![10,15,20].includes(cfg.memo)) cfg.memo=20;
   if(!cfg.bot) cfg.bot='mid';
   if(!cfg.qlimit) cfg.qlimit=qlDef(cfg.game,cfg.diff)||90;
+  if(!cfg.mplayers) cfg.mplayers=4;
   const BOT={easy:{name:'新手',f:1.6,w:.3,mem:.45},mid:{name:'高手',f:1,w:.15,mem:.7},hard:{name:'大師',f:.6,w:.05,mem:.9}};
   const botSel=()=>sel2('bot','機器人對手',[['none','不要對手'],['easy','🤖 新手'],['mid','🤖 高手'],['hard','🤖 大師']]);
   const bestKey=c=>c.game==='poker'?`tlarena_best_poker_${c.rounds}_${c.memo}`:`tlarena_best_${c.game}_${c.game==='cube'?(c.ctype||'mix'):''}_${c.diff}_${c.count}`;
@@ -1062,12 +1234,14 @@ function practiceView(){
       if(QLIMIT_DEFAULT[cfg.game]&&prevG!==cfg.game) cfg.qlimit=qlDef(cfg.game,cfg.diff);
       save(); setup(); });
     app.querySelectorAll('select[data-s]').forEach(el=>el.onchange=()=>{ const v=el.value; cfg[el.dataset.s]=isNaN(+v)?v:+v; if(el.dataset.s==='diff'&&cfg.game==='fence') cfg.qlimit=qlDef('fence',v); save(); setup(); });
-    $('#go').onclick=()=>{ cfg.seed=Math.floor(Math.random()*1e9); cfg.game==='poker'?pokerRun():timedRun(); };
+    $('#go').onclick=()=>{ cfg.seed=Math.floor(Math.random()*1e9); if(cfg.game==='mancala') return mancalaRun(cfg,()=>setup(),timers); cfg.game==='poker'?pokerRun():timedRun(); };
   }
-  function save(){ try{ localStorage.setItem('tlarena_prac_cfg',JSON.stringify({game:cfg.game,count:cfg.count,diff:cfg.diff,ctype:cfg.ctype,rounds:cfg.rounds,memo:cfg.memo,bot:cfg.bot,qlimit:cfg.qlimit})); }catch{} }
+  function save(){ try{ localStorage.setItem('tlarena_prac_cfg',JSON.stringify({game:cfg.game,count:cfg.count,diff:cfg.diff,ctype:cfg.ctype,rounds:cfg.rounds,memo:cfg.memo,bot:cfg.bot,mplayers:cfg.mplayers,qlimit:cfg.qlimit})); }catch{} }
   function sel2(k,label,opts){ return `<div><label class="f" style="margin-top:0">${label}</label><select data-s="${k}">${opts.map(([v,t])=>`<option value="${v}" ${String(cfg[k])===String(v)?'selected':''}>${t}</option>`).join('')}</select></div>`; }
   function practiceSettings(){
     const sel=sel2;
+    if(cfg.game==='mancala'&&cfg.bot==='none') cfg.bot='mid';
+    if(cfg.game==='mancala') return sel('mplayers','人數（你＋AI）',[[3,'3 人'],[4,'4 人'],[5,'5 人'],[6,'6 人'],[7,'7 人']])+sel('bot','AI 強度',[['easy','🤖 新手'],['mid','🤖 高手'],['hard','🤖 大師']]);
     if(cfg.game==='poker') return sel('rounds','局數',[[3,'3 局'],[5,'5 局'],[10,'10 局']])+sel('memo','記憶時間',[[10,'10 秒'],[15,'15 秒'],[20,'20 秒']])+botSel();
     return (cfg.game==='cube'?sel('ctype','題型',[['mix','綜合（輪流出）'],['count','數方塊'],['views','三視圖最多／最少'],['paint','塗色方塊']]):'')
       +sel('count','題數',(cfg.game==='fence'?[1,2,3,4,5]:[3,5,8,10]).map(n=>[n,n+' 題']))+sel('diff','難度',[['easy','簡單'],['normal','普通'],['hard','困難']])+sel('qlimit','每題限時',QLIMIT_OPTS)+botSel();
