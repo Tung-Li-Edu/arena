@@ -170,6 +170,7 @@ tr.turn td{background:#1c2c4a}
 <main class="wrap" id="app"></main>
 <footer class="foot">本服務中部分遊戲玩法參考 Netflix 影集《魔鬼的計謀》，由東立文理補習班製作，為非官方、供課堂教學使用。<br>《魔鬼的計謀》及相關內容的權利歸各權利人所有，我們尊重原作的權利。</footer>
 
+<script src="fence-bank.js?v=2026.12.12-1"></script>
 <script type="module">
 /* =========================================================
    設定：把 Firebase 專案的設定貼在這裡（見部署說明）。
@@ -185,7 +186,7 @@ const FIREBASE_CONFIG = {
   appId: "1:162524103301:web:79ccd10e7f8083dd3f5fec"
 };
 
-const APP_VERSION = '2026.12.09-2'; // 每次更新網站都要改，用來偵測老師與學生的網頁版本不一致
+const APP_VERSION = '2026.12.12-1'; // 每次更新網站都要改，用來偵測老師與學生的網頁版本不一致
 const MAX_PLAYERS = 20;
 const PENALTY_MS = 10000;          // 答錯罰 10 秒
 const POKER_PICK_MS = 60000;       // 記憶撲克：選牌時間
@@ -199,12 +200,14 @@ const GAMES = {
   poker:{ name:'記憶撲克', desc:'記住 16 張牌，組出最大牌型', timed:false },
   mancala:{ name:'三色平衡', desc:'輪流播棋，三色分數要平衡（分桌對戰）', timed:false },
 };
-const DIFF_NAME = { easy:'簡單', normal:'普通', hard:'困難' };
+const DIFF_NAME = { easy:'簡單', normal:'普通', hard:'困難', extreme:'極限' };
+// 難度選項：圍籬笆多一級「極限」
+const diffOpts=g=>[['easy','簡單'],['normal','普通'],['hard','困難'],...(g==='fence'?[['extreme','極限']]:[])];
 const DEFAULT_SETTINGS = { count:5, diff:'normal', limit:10, rounds:5, memo:20, ctype:'mix', qlimit:90, tsize:5, mtime:30, bot:'mid' };
 const QLIMIT_DEFAULT = { rect:90, cube:60, fence:300 }; // 每題限時（秒）的預設值
-const FENCE_QLIMIT = { easy:180, normal:300, hard:600 }; // 圍籬笆依難度的每題限時預設
+const FENCE_QLIMIT = { easy:180, normal:300, hard:600, extreme:900 }; // 圍籬笆依難度的每題限時預設
 const qlDef=(game,diff)=>game==='fence'?(FENCE_QLIMIT[diff]||300):QLIMIT_DEFAULT[game];
-const QLIMIT_OPTS = [[30,'30 秒'],[60,'1 分鐘'],[90,'1.5 分鐘'],[120,'2 分鐘'],[180,'3 分鐘'],[300,'5 分鐘'],[600,'10 分鐘']];
+const QLIMIT_OPTS = [[30,'30 秒'],[60,'1 分鐘'],[90,'1.5 分鐘'],[120,'2 分鐘'],[180,'3 分鐘'],[300,'5 分鐘'],[600,'10 分鐘'],[900,'15 分鐘']];
 
 /* ---------------- 資料庫：Firebase 或本機測試 ---------------- */
 function makeLocal(){
@@ -564,8 +567,18 @@ function fenceSolve(g,clues,limit){
   return nodes>limit?2:count;
 }
 const fenceCache=new Map();
+// 從題庫取題：同一個 seed 每個人拿到同一組題，同一場內不重複
+function fenceFromBank(seed,i,diff){
+  const B=window.FENCE_BANK&&window.FENCE_BANK[diff]; if(!B||!B.p.length) return null;
+  const L=B.p.length, base=Math.floor(seedRng(seed,3000)()*L), [cs,hex]=B.p[(base+i*7)%L], n=B.n, g=fenceGeo(n);
+  const clues=[...cs].map(ch=>ch==='.'?-1:+ch), sol=[];
+  for(let k=0;k<hex.length;k++){ const v=parseInt(hex[k],16); for(let b=0;b<4;b++) if(v>>b&1&&k*4+b<g.E) sol.push(k*4+b); }
+  return {type:'fence',n,clues,sol,answer:sol.length};
+}
 function genFence(seed,i,diff){
   const key=seed+'|'+i+'|'+diff; if(fenceCache.has(key)) return fenceCache.get(key);
+  const fromBank=fenceFromBank(seed,i,diff); if(fromBank){ fenceCache.set(key,fromBank); return fromBank; }
+  if(diff==='extreme') diff='hard';
   const rng=seedRng(seed,3000+i), n={easy:5,normal:6,hard:8}[diff]||6, g=fenceGeo(n);
   const keepMin={easy:.6,normal:.4,hard:0}[diff]??.4, LIMIT=6000;
   let q=null;
@@ -603,7 +616,7 @@ function fenceSVG(q,st,interactive){
     if(interactive) s+=`<line data-e="${e}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="transparent" stroke-width="${u*0.55}" style="cursor:pointer"/>`;
   }
   for(let r=0;r<=n;r++)for(let c=0;c<=n;c++) s+=`<circle cx="${X(c)}" cy="${X(r)}" r="4" fill="#1b1b1b" pointer-events="none"/>`;
-  return `<svg class="fence-svg" viewBox="0 0 ${W} ${W}" xmlns="http://www.w3.org/2000/svg"><rect x="0" y="0" width="${W}" height="${W}" rx="10" fill="#f7f3ea"/>${s}</svg>`;
+  return `<svg class="fence-svg" ${interactive&&n>=10?'style="width:min(96vw,560px)"':''} viewBox="0 0 ${W} ${W}" xmlns="http://www.w3.org/2000/svg"><rect x="0" y="0" width="${W}" height="${W}" rx="10" fill="#f7f3ea"/>${s}</svg>`;
 }
 function fenceHTML(q){ // 老師面板：題目＋答案圈
   const g=fenceGeo(q.n), st=new Int8Array(g.E); q.sol.forEach(e=>st[e]=1);
@@ -1096,6 +1109,7 @@ function hostView(code){
         if(g==='mancala'){ if(!room.settings.tsize) upd[`rooms/${code}/settings/tsize`]=5; if(room.settings.mtime===undefined) upd[`rooms/${code}/settings/mtime`]=30; if(!room.settings.bot) upd[`rooms/${code}/settings/bot`]='mid'; }
         if(QLIMIT_DEFAULT[g]&&g!==room.game) upd[`rooms/${code}/settings/qlimit`]=qlDef(g,room.settings.diff);
         if(g!=='fence'&&room.game==='fence'&&c<3) upd[`rooms/${code}/settings/count`]=5;
+        if(g!=='fence'&&room.settings.diff==='extreme'){ upd[`rooms/${code}/settings/diff`]='hard'; if(QLIMIT_DEFAULT[g]) upd[`rooms/${code}/settings/qlimit`]=qlDef(g,'hard'); }
         DB.update(upd); });
       app.querySelectorAll('select[data-s]').forEach(el=>el.onchange=()=>{ const v=el.value, upd={[`rooms/${code}/settings/${el.dataset.s}`]:isNaN(+v)?v:+v};
         if(el.dataset.s==='diff'&&room.game==='fence') upd[`rooms/${code}/settings/qlimit`]=qlDef('fence',v); // 圍籬笆換難度時，限時跟著換
@@ -1201,7 +1215,7 @@ function settingsHTML(game,s,control){
   if(game==='poker') return sel('rounds','局數',[[3,'3 局'],[5,'5 局'],[7,'7 局'],[10,'10 局']])+sel('memo','記憶時間',[[10,'10 秒'],[15,'15 秒'],[20,'20 秒']]);
   return (game==='cube'?sel('ctype','題型',[['mix','綜合（輪流出）'],['count','數方塊'],['views','三視圖最多／最少'],['paint','塗色方塊']]):'')
     +sel('count','題數',(game==='fence'?[1,2,3,4,5]:[3,4,5,6,7,8,9,10]).map(n=>[n,n+' 題']))
-    +sel('diff','難度',[['easy','簡單'],['normal','普通'],['hard','困難']])
+    +sel('diff','難度',diffOpts(game))
     +sel('qlimit','每題限時',QLIMIT_OPTS)
     +sel('limit','整場上限',[[3,'3 分鐘'],[5,'5 分鐘'],[10,'10 分鐘'],[15,'15 分鐘'],[20,'20 分鐘'],[0,'不限']]);
 }
@@ -1310,7 +1324,7 @@ function practiceView(){
   if(!cfg.mplayers) cfg.mplayers=4;
   const BOT={easy:{name:'新手',f:1.6,w:.3,mem:.45},mid:{name:'高手',f:1,w:.15,mem:.7},hard:{name:'大師',f:.6,w:.05,mem:.9}};
   const botSel=()=>sel2('bot','機器人對手',[['none','不要對手'],['easy','🤖 新手'],['mid','🤖 高手'],['hard','🤖 大師']]);
-  const bestKey=c=>c.game==='poker'?`tlarena_best_poker_${c.rounds}_${c.memo}`:`tlarena_best_${c.game}_${c.game==='cube'?(c.ctype||'mix'):''}_${c.diff}_${c.count}`;
+  const bestKey=c=>c.game==='poker'?`tlarena_best_poker_${c.rounds}_${c.memo}`:`tlarena_best_${c.game}_${c.game==='cube'?(c.ctype||'mix'):''}_${c.diff}_${c.count}${c.game==='fence'?'_v2':''}`;
   const getBest=c=>{ try{ return JSON.parse(localStorage.getItem(bestKey(c))); }catch{ return null; } };
   let timers=[]; const clearT=()=>{ timers.forEach(clearInterval); timers=[]; };
   cleanups.push(clearT);
@@ -1328,6 +1342,7 @@ function practiceView(){
       <button class="btn pri block" id="go">開始練習</button></div>`;
     app.querySelectorAll('[data-g]').forEach(el=>el.onclick=()=>{ const prevG=cfg.game; cfg.game=el.dataset.g;
       if(cfg.game==='fence'&&prevG!=='fence') cfg.count=2; else if(prevG==='fence'&&cfg.game!=='fence') cfg.count=5;
+      if(cfg.game!=='fence'&&cfg.diff==='extreme') cfg.diff='hard';
       if(QLIMIT_DEFAULT[cfg.game]&&prevG!==cfg.game) cfg.qlimit=qlDef(cfg.game,cfg.diff);
       save(); setup(); });
     app.querySelectorAll('select[data-s]').forEach(el=>el.onchange=()=>{ const v=el.value; cfg[el.dataset.s]=isNaN(+v)?v:+v; if(el.dataset.s==='diff'&&cfg.game==='fence') cfg.qlimit=qlDef('fence',v); save(); setup(); });
@@ -1341,7 +1356,7 @@ function practiceView(){
     if(cfg.game==='mancala') return sel('mplayers','人數（你＋AI）',[3,4,5,6,7,8,9,10].map(n=>[n,n+' 人']))+sel('bot','AI 強度',[['easy','🤖 新手'],['mid','🤖 高手'],['hard','🤖 大師']]);
     if(cfg.game==='poker') return sel('rounds','局數',[[3,'3 局'],[5,'5 局'],[10,'10 局']])+sel('memo','記憶時間',[[10,'10 秒'],[15,'15 秒'],[20,'20 秒']])+botSel();
     return (cfg.game==='cube'?sel('ctype','題型',[['mix','綜合（輪流出）'],['count','數方塊'],['views','三視圖最多／最少'],['paint','塗色方塊']]):'')
-      +sel('count','題數',(cfg.game==='fence'?[1,2,3,4,5]:[3,5,8,10]).map(n=>[n,n+' 題']))+sel('diff','難度',[['easy','簡單'],['normal','普通'],['hard','困難']])+sel('qlimit','每題限時',QLIMIT_OPTS)+botSel();
+      +sel('count','題數',(cfg.game==='fence'?[1,2,3,4,5]:[3,5,8,10]).map(n=>[n,n+' 題']))+sel('diff','難度',diffOpts(cfg.game))+sel('qlimit','每題限時',QLIMIT_OPTS)+botSel();
   }
   function countdown(then){
     const end=Date.now()+COUNTDOWN_MS;
@@ -1357,7 +1372,7 @@ function practiceView(){
     const skip=(timeout)=>{ if(curQ!==qi) return; curQ=-1; const t=Date.now(); skipPen+=timeout?0:Math.max(0,qStart+lim-t); skipped++; showReview(timeout?'timeout':'skip'); };
     // 機器人：依遊戲與難度估計每題用時，再依強度調整；可能答錯被罰秒
     const bot=cfg.bot!=='none'?BOT[cfg.bot]:null, botCum=[];
-    if(bot){ const base={rect:{easy:25,normal:45,hard:70},cube:{easy:25,normal:45,hard:70},fence:{easy:80,normal:150,hard:360}}[cfg.game][cfg.diff]*1000, br=seedRng(cfg.seed,777); let c=0;
+    if(bot){ const base={rect:{easy:25,normal:45,hard:70},cube:{easy:25,normal:45,hard:70},fence:{easy:90,normal:200,hard:360,extreme:540}}[cfg.game][cfg.diff]*1000, br=seedRng(cfg.seed,777); let c=0;
       for(let i=0;i<cfg.count;i++){ c+=base*bot.f*(0.7+0.6*br()); if(br()<bot.w) c+=PENALTY_MS; botCum.push(c); } }
     const botText=()=>{ if(!bot||!start) return ''; const el=elapsed(), k=botCum.filter(t=>t<=el).length; return k>=cfg.count?`🤖 ${bot.name}：已完成（${fmt1(botCum[cfg.count-1])}）`:`🤖 ${bot.name}：第 ${k+1} / ${cfg.count} 題`; };
     countdown(()=>{ start=Date.now(); ask(); });
