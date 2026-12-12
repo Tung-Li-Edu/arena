@@ -134,6 +134,8 @@ int main(int argc,char**argv){
     if(logicSolve(tmp,1)!=1) continue;
     int order[MAXN*MAXN]; for(int i=0;i<N*N;i++) order[i]=i;
     for(int i=N*N-1;i>0;i--){ int j=rnd()%(i+1); int t=order[i]; order[i]=order[j]; order[j]=t; }
+    // 先試著拿掉 0，留下的數字才不會大多是 0（題目較有變化）
+    { int k2=0, tmpo[MAXN*MAXN]; for(int t=0;t<N*N;t++) if(clues[order[t]]==0) tmpo[k2++]=order[t]; for(int t=0;t<N*N;t++) if(clues[order[t]]!=0) tmpo[k2++]=order[t]; memcpy(order,tmpo,sizeof(int)*N*N); }
     int kept=N*N, minKeep=(int)(N*N*dens+0.5);
     for(int t=0;t<N*N&&kept>minKeep;t++){ int cell=order[t], sv=clues[cell]; clues[cell]=-1; if(logicSolve(tmp,1)!=1) clues[cell]=sv; else kept--; }
     logicSolve(tmp,1); long need=LA; // 需要幾次試探推理
