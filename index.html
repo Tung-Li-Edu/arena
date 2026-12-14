@@ -154,6 +154,23 @@ tr.turn td{background:#1c2c4a}
 .qd .rgrid{width:min(80vw,300px)}
 .qd .cube-svg{width:min(80vw,340px)}
 .rgrid div.in{background:#f3c96b;box-shadow:inset 0 0 0 3px #c0392b}
+.t24cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;max-width:360px;margin:4px auto 12px}
+.pc.t24c{font-size:clamp(26px,8vw,38px);cursor:pointer}
+.pc.t24c small{position:absolute;bottom:4px;right:7px;font-size:12px;opacity:.6}
+.pc.t24c.used{opacity:.22}.pc.t24c.off{opacity:.55;cursor:default}
+.qd .t24cards,.t24cards.mini{max-width:240px;gap:6px}.qd .pc.t24c{font-size:22px;cursor:default}
+.exbar{min-height:58px;max-width:420px;margin:0 auto 12px;padding:12px 14px;border-radius:12px;background:#0b111b;border:1px solid var(--line);font-size:clamp(22px,6.5vw,30px);font-weight:800;text-align:center;letter-spacing:.02em;font-family:Georgia,"Times New Roman",serif;word-break:break-word}
+.keypad{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;max-width:420px;margin:0 auto}
+.keypad .key{padding:14px 6px;font-size:16px}
+.keypad .op{font-size:26px;padding:8px 6px;font-family:Georgia,"Times New Roman",serif}
+.keypad .none{grid-column:span 2;background:#3a2330;color:#ffc4c4}
+.keypad #sb{grid-column:span 2}
+.frac{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;font-size:.85em;line-height:1.05;margin:0 2px}
+.frac span:first-child{border-bottom:2px solid currentColor;padding:0 2px}
+.t24sols{display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center;font-size:16px;margin:6px 0 10px;font-family:Georgia,"Times New Roman",serif}
+.t24more summary{text-align:center;color:var(--blue);cursor:pointer;font-size:14px;margin-bottom:6px}
+.t24ppl{font-size:14px;line-height:1.9;margin:6px 0 4px;padding:8px 12px;background:var(--bg2);border-radius:10px}
+.t24ppl b{color:var(--text)}
 .foot{max-width:1100px;margin:40px auto 0;padding:18px 16px 28px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;line-height:1.8;text-align:center}
 .botline{font-size:14px;color:var(--blue);font-weight:600}
 .vs{display:flex;justify-content:center;gap:18px;align-items:center;margin:10px 0}
@@ -186,7 +203,7 @@ const FIREBASE_CONFIG = {
   appId: "1:162524103301:web:79ccd10e7f8083dd3f5fec"
 };
 
-const APP_VERSION = '2026.12.14-1'; // 每次更新網站都要改，用來偵測老師與學生的網頁版本不一致
+const APP_VERSION = '2026.12.14-2'; // 每次更新網站都要改，用來偵測老師與學生的網頁版本不一致
 const MAX_PLAYERS = 20;
 const PENALTY_MS = 10000;          // 答錯罰 10 秒
 const POKER_PICK_MS = 60000;       // 記憶撲克：選牌時間
@@ -197,16 +214,20 @@ const GAMES = {
   rect: { name:'數長方形', desc:'數出數字總和等於目標的長方形', timed:true },
   cube: { name:'數方塊', desc:'立體圖、三視圖、塗色方塊', timed:true },
   fence:{ name:'圍籬笆', desc:'用數字推理，連出一圈籬笆', timed:true },
+  t24:{ name:'24 點', desc:'用四張牌列出算式算出 24，也可能無解', timed:true },
   poker:{ name:'記憶撲克', desc:'記住 16 張牌，組出最大牌型', timed:false },
   mancala:{ name:'三色平衡', desc:'輪流播棋，三色分數要平衡（分桌對戰）', timed:false },
 };
 const DIFF_NAME = { easy:'簡單', normal:'普通', hard:'困難', extreme:'極限' };
 // 難度選項：圍籬笆多一級「極限」
-const diffOpts=g=>[['easy','簡單'],['normal','普通'],['hard','困難'],...(g==='fence'?[['extreme','極限']]:[])];
+const diffOpts=g=>g==='t24'?[['easy','簡單'],['hard','困難']]:[['easy','簡單'],['normal','普通'],['hard','困難'],...(g==='fence'?[['extreme','極限']]:[])];
+// 換遊戲時把難度換成該遊戲有的選項（24 點只有簡單／困難；只有圍籬笆有極限）
+const fixDiff=(g,d)=>g==='t24'?(d==='hard'||d==='extreme'?'hard':'easy'):(g!=='fence'&&d==='extreme'?'hard':d);
 const DEFAULT_SETTINGS = { count:5, diff:'normal', limit:10, rounds:5, memo:20, ctype:'mix', qlimit:90, tsize:5, mtime:30, bot:'mid' };
-const QLIMIT_DEFAULT = { rect:90, cube:60, fence:300 }; // 每題限時（秒）的預設值
+const QLIMIT_DEFAULT = { rect:90, cube:60, fence:300, t24:60 }; // 每題限時（秒）的預設值
 const FENCE_QLIMIT = { easy:180, normal:300, hard:600, extreme:900 }; // 圍籬笆依難度的每題限時預設
-const qlDef=(game,diff)=>game==='fence'?(FENCE_QLIMIT[diff]||300):QLIMIT_DEFAULT[game];
+const T24_QLIMIT = { easy:60, hard:120 }; // 24 點依難度的每題限時預設
+const qlDef=(game,diff)=>game==='fence'?(FENCE_QLIMIT[diff]||300):game==='t24'?(T24_QLIMIT[diff]||60):QLIMIT_DEFAULT[game];
 const QLIMIT_OPTS = [[30,'30 秒'],[60,'1 分鐘'],[90,'1.5 分鐘'],[120,'2 分鐘'],[180,'3 分鐘'],[300,'5 分鐘'],[600,'10 分鐘'],[900,'15 分鐘']];
 
 /* ---------------- 資料庫：Firebase 或本機測試 ---------------- */
@@ -623,6 +644,108 @@ function fenceHTML(q){ // 老師面板：題目＋答案圈
   return `<div class="qarea" style="gap:16px">${fenceSVG(q,null,false)}${fenceSVG(q,st,false)}</div><p class="muted" style="text-align:center;margin:0 0 12px;font-size:14px">左：題目　右：答案</p>`;
 }
 
+/* ---------------- 24 點 ---------------- */
+// 1–13 的 1820 組牌（a≤b≤c≤d）分類表，由 tools/t24-gen.js 產生：x 無解、e 簡單、h 困難、f 困難（一定要經過分數）
+const T24_CLASS='xxxxxxxexxeeexxxxeeeeeeeexeeeeeeeeeheeeeehexexeeeexxxxxexhexxexxxxexxxexxxxxxxxxexxeeeeeeeexxeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeexeeeeeeeeeeheeeeexeeexxexxeeexeeeeeeeeeeeeeeeeeeexeefeeeeeeexeeeeeeeeeeeeeeeeheeexheeeheeeheeeeeeexeexeeeeeeeeeeeexefeeeeeeheeeeheeeeehxeeeeexeeexeeeeeehxxxxhxxfexxehheeeeeeeeeexeheeeeeeeeeheeeheeeehhhxhxxhxfeeeeexxeeeexeeeeeeeexeexxhexehehxxxeeeexeeeeexeheehxxeexxxhhheeeeexxxeeexeeexeefxxxxxexxxeheehexxxxexxexeexxeeeeheeexxeeexeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeexeeeeeeeeeexexeeeeexexxeeexeexefeeeefexeeeeeeeeeeeeeeeeeeeeeeeeeefeeeeeeeeeeeeeeeeeeeeeeeexeeexeeeeeeeeeeeeeheeeeeeeeeeeeeeeeeeeeeeeeeeexeeeeeheexeefeeeehxexexxeeefeeeeeeeeeeeeeeeexeeeeeeexeeexeeeexexeexeheeeeeexeeeeeeeeeeeeeheexeeeexeeehxxexfeeeeexeeexeexeeeexxexeexeeeeeeeeeeeeeeeeexeeexxeeeeeeeexexehxeeeeeexexeeeeeeeeeeeeeeeeeeeexeeeeeexeeheeexeexeeeeeeeeeefeexeeefeexeeeeheexxxexeeeexeeeeeeheeeeeeeeeeeeexeeeeeheeeeeexxeeeehexeeeexeexeeeexxeeeexeexeeeeeeehxeeeheheexeeeeexeeheeeehxeeeeeeehheeeeeexeeeeexeeeeeeeeeexeeeeeeeeeexeeeexeeeeeeeeeexeeexeeeeeheexeeeeeeehxeexeeeeeeeheeeeeeeeeexxexxeexxxxexexxeeexeeeeeeehexeeeexeeeexxeeeeehfeeexeeeeeeeexxeexhxeexeeeexeeeeeexxxeeeeehheeeeeeeheeeheeeexeeeeheeeeeeeeeeehxexeehexhxeeexeeeexeeeeexeexeeeeexxexxeeeeeeeeheeeeexeeeeeeeeeheheeeeeeeexeeeeeexexexxeheeexexxxeexxeeeexxxxxexexxxeexxexxhxeeexxexxeexefxxeeheeeeehxxeexeeeeeeeeeeeexexeeexxeeeeexhheeheheeeeeeeeeexxeefxxeeexxxxeeheehehexeexeehexxexxeeexeexxeehxxxxeexeexexxhehxxhehexxxeexxxhxxxxxxexeeehexxxeeeexheeeehxheeexxeexeeeexxxxeexxxheehxexxexhxeeheeeexeeheexheheexheeeheexexheexxeexxeehexexxhxhxehxxexhexhhhxxxxxxhxxxxexxxexxxxxxexeeeexxeehehxhxheehxexeeeexxxxxexeexehxexexeexxxehhxxxxxxxxhxxxxeehexxeehxxeexeeeexxxxhxxxheheeeexxxexexxehexxxhxxxxxxxxxhxxxxexeeeexxxxexeeeexexxehehxxxxxhexeeeexxeeeexeeeexeeeexeeeeeeeex';
+const T24_NONE_RATE=0.15; // 每題約 15% 機率出無解題
+let T24_SETS=null;
+function t24Sets(){ if(T24_SETS) return T24_SETS; T24_SETS=[];
+  for(let a=1;a<=13;a++)for(let b=a;b<=13;b++)for(let c=b;c<=13;c++)for(let d=c;d<=13;d++) T24_SETS.push([a,b,c,d]);
+  return T24_SETS; }
+// 分數運算（精確，不會有 8÷3 的小數誤差）
+const fgcd=(a,b)=>{ a=Math.abs(a); b=Math.abs(b); while(b){ [a,b]=[b,a%b]; } return a; };
+const FR=(n,d=1)=>{ if(d<0){ n=-n; d=-d; } const g=fgcd(n,d)||1; return {n:n/g,d:d/g}; };
+const fAdd=(a,b)=>FR(a.n*b.d+b.n*a.d,a.d*b.d), fSub=(a,b)=>FR(a.n*b.d-b.n*a.d,a.d*b.d), fMul=(a,b)=>FR(a.n*b.n,a.d*b.d), fDiv=(a,b)=>b.n===0?null:FR(a.n*b.d,a.d*b.n);
+// 列出所有解法：連加連減、連乘連除會整理成同一種寫法，交換順序不算新解法
+function t24Solve(nums){
+  const str=x=>{ if(x.k==='n') return String(x.v);
+    if(x.k==='s') return x.pos.map(str).join(' + ')+x.neg.map(t=>' − '+str(t)).join('');
+    const w=t=>t.k==='s'?'('+str(t)+')':str(t); return x.num.map(w).join(' × ')+x.den.map(t=>' ÷ '+w(t)).join(''); };
+  const srt=a=>a.sort((p,q)=>{ const s1=str(p), s2=str(q); return s1<s2?-1:s1>s2?1:0; });
+  const S=x=>x.k==='s'?x:{k:'s',pos:[x],neg:[]}, P=x=>x.k==='p'?x:{k:'p',num:[x],den:[]};
+  const out=new Set();
+  const rec=arr=>{
+    if(arr.length===1){ if(arr[0].v.n===24&&arr[0].v.d===1) out.add(str(arr[0].t)); return; }
+    for(let i=0;i<arr.length;i++)for(let j=0;j<arr.length;j++){ if(i===j) continue;
+      const a=arr[i], b=arr[j], rest=arr.filter((_,k)=>k!==i&&k!==j);
+      if(i<j){ const A=S(a.t),B=S(b.t); rec([...rest,{v:fAdd(a.v,b.v),t:{k:'s',pos:srt([...A.pos,...B.pos]),neg:srt([...A.neg,...B.neg])}}]);
+        const C=P(a.t),D=P(b.t); rec([...rest,{v:fMul(a.v,b.v),t:{k:'p',num:srt([...C.num,...D.num]),den:srt([...C.den,...D.den])}}]); }
+      { const A=S(a.t),B=S(b.t); rec([...rest,{v:fSub(a.v,b.v),t:{k:'s',pos:srt([...A.pos,...B.neg]),neg:srt([...A.neg,...B.pos])}}]); }
+      const q=fDiv(a.v,b.v); if(q){ const A=P(a.t),B=P(b.t); rec([...rest,{v:q,t:{k:'p',num:srt([...A.num,...B.den]),den:srt([...A.den,...B.num])}}]); }
+    } };
+  rec(nums.map(n=>({v:FR(n),t:{k:'n',v:n}})));
+  return [...out].sort((a,b)=>a.length-b.length||(a<b?-1:1));
+}
+const T24_FACE={1:'A',11:'J',12:'Q',13:'K'};
+const t24Cache=new Map();
+// 同一場比賽的題目不重複；先決定這題是不是無解題，再從對應難度的牌組裡抽
+function genT24(seed,i,diff){
+  diff=diff==='hard'?'hard':'easy';
+  const key=seed+'|'+diff; let list=t24Cache.get(key); if(!list){ list=[]; t24Cache.set(key,list); }
+  const sets=t24Sets();
+  while(list.length<=i){
+    const j=list.length, rng=seedRng(seed,6000+j), none=rng()<T24_NONE_RATE;
+    const want=none?'x':diff==='hard'?(rng()<0.2?'f':'h'):'e';
+    const used=new Set(list.map(q=>q.idx));
+    let pool=[]; for(let k=0;k<T24_CLASS.length;k++) if((want==='h'?(T24_CLASS[k]==='h'||T24_CLASS[k]==='f'):T24_CLASS[k]===want)&&!used.has(k)) pool.push(k);
+    const idx=pool[Math.floor(rng()*pool.length)], nums=[...sets[idx]];
+    for(let k=3;k>0;k--){ const m=Math.floor(rng()*(k+1)); [nums[k],nums[m]]=[nums[m],nums[k]]; }
+    const suitUsed={}; const cards=nums.map(r=>{ const u=suitUsed[r]=suitUsed[r]||[]; let s; do{ s=Math.floor(rng()*4); }while(u.includes(s)); u.push(s); return {r,s}; });
+    const sols=none?[]:t24Solve(nums);
+    list.push({type:'t24',idx,cards,nums,none,sols,answer:none?'無解':sols[0]});
+  }
+  return list[i];
+}
+const t24Card=(c,extra='',attr='')=>`<div class="pc t24c ${c.s===1||c.s===2?'red':''} ${extra}" ${attr}><span>${T24_FACE[c.r]||c.r}</span><span class="s">${SUITS[c.s]}</span>${T24_FACE[c.r]&&c.r!==1?`<small>${c.r}</small>`:''}</div>`;
+const t24CardsHTML=q=>`<div class="t24cards">${q.cards.map(c=>t24Card(c)).join('')}</div>`;
+const fracHTML=v=>{ const sg=v.n<0?'−':'', n=Math.abs(v.n); return v.d===1?sg+n:`${sg}<span class="frac"><span>${n}</span><span>${v.d}</span></span>`; };
+const t24SolsHTML=q=>q.none?`<p class="ansline"><b>此題無解</b></p><p class="muted" style="text-align:center;font-size:13px;margin:-4px 0 10px">電腦已檢查過所有算法，這四張牌怎麼算都不會等於 24</p>`
+  :`<p class="ansline">解法：<b>${esc(q.sols[0])}</b></p>${q.sols.length>1?`<details class="t24more"><summary>看全部 ${q.sols.length} 種解法</summary><div class="t24sols">${q.sols.map(s=>`<span>${esc(s)}</span>`).join('')}</div></details>`:'<p class="muted" style="text-align:center;font-size:13px;margin:-4px 0 10px">只有這一種解法</p>'}`;
+function t24HTML(q){ return `${t24CardsHTML(q)}${t24SolsHTML(q)}`; }
+// 學生列的算式 → 依「先括號、再乘除、後加減」精確計算；除以 0 回傳 null
+function t24Eval(toks){
+  let p=0;
+  const factor=()=>{ const t=toks[p++]; if(!t) throw 0; if(t.t==='n') return FR(t.v); if(t.t==='(') { const v=expr(); if(!toks[p]||toks[p].t!==')') throw 0; p++; return v; } throw 0; };
+  const term=()=>{ let v=factor(); while(toks[p]&&(toks[p].t==='×'||toks[p].t==='÷')){ const o=toks[p++].t, r=factor(); if(v===null||r===null){ v=null; continue; } v=o==='×'?fMul(v,r):fDiv(v,r); } return v; };
+  const expr=()=>{ let v=term(); while(toks[p]&&(toks[p].t==='+'||toks[p].t==='−')){ const o=toks[p++].t, r=term(); if(v===null||r===null){ v=null; continue; } v=o==='+'?fAdd(v,r):fSub(v,r); } return v; };
+  const v=expr(); if(p!==toks.length) throw 0; return v;
+}
+const t24Text=toks=>toks.map(t=>t.t==='n'?t.v:t.t).join(' ').replace(/\( /g,'(').replace(/ \)/g,')');
+function t24AnswerUI(q){
+  return `<div class="t24cards" id="t24cards">${q.cards.map((c,k)=>t24Card(c,'',`data-c="${k}"`)).join('')}</div>
+    <div class="exbar" id="exbar"></div>
+    <div class="keypad">
+      ${['+','−','×','÷','(',')'].map(o=>`<button class="btn key op" data-o="${o}">${o}</button>`).join('')}
+      <button class="btn key" id="kbs" title="退一格">⌫</button><button class="btn key" id="kclr">清除</button>
+      <button class="btn key none" id="knone">此題無解</button><button class="btn pri key" id="sb">送出</button>
+    </div>
+    <div class="feedback" id="fb"></div>`;
+}
+// 用按鍵控制，只能列出合法的算式：牌不能連在一起、符號不能連打、括號要配對、四張牌都要用
+function t24Bind(q,onSubmit){
+  const toks=[];
+  const render=()=>{
+    const last=toks[toks.length-1], afterVal=!!last&&(last.t==='n'||last.t===')'), depth=toks.reduce((d,t)=>d+(t.t==='('?1:t.t===')'?-1:0),0);
+    const usedC=new Set(toks.filter(t=>t.t==='n').map(t=>t.c));
+    $('#exbar').innerHTML=toks.length?esc(t24Text(toks)):'<span class="muted">點牌和下面的符號，列出算式</span>';
+    document.querySelectorAll('#t24cards [data-c]').forEach(el=>{ const k=+el.dataset.c, used=usedC.has(k); el.classList.toggle('used',used); el.classList.toggle('off',!used&&afterVal); });
+    document.querySelectorAll('.keypad [data-o]').forEach(b=>{ const o=b.dataset.o; b.disabled=o==='('?afterVal:o===')'?!(afterVal&&depth>0):!afterVal; });
+    $('#kbs').disabled=$('#kclr').disabled=!toks.length;
+    $('#sb').disabled=!(usedC.size===4&&depth===0&&afterVal);
+  };
+  render();
+  $('#t24cards').onclick=e=>{ const el=e.target.closest('[data-c]'); if(!el||el.classList.contains('used')||el.classList.contains('off')) return; const k=+el.dataset.c; toks.push({t:'n',v:q.cards[k].r,c:k}); render(); };
+  document.querySelectorAll('.keypad [data-o]').forEach(b=>b.onclick=()=>{ if(b.disabled) return; toks.push({t:b.dataset.o}); render(); });
+  $('#kbs').onclick=()=>{ toks.pop(); render(); };
+  $('#kclr').onclick=()=>{ toks.length=0; render(); };
+  $('#knone').onclick=()=>{ if(q.none) return onSubmit(true,{ex:'無解'}); onSubmit(false,{msg:'這題有解喔！+10 秒'}); };
+  $('#sb').onclick=()=>{ if($('#sb').disabled) return; let v; try{ v=t24Eval(toks); }catch{ return; }
+    const ex=t24Text(toks);
+    if(v===null) return onSubmit(false,{msg:'算式裡有「除以 0」，不能算！+10 秒'});
+    if(v.n===24&&v.d===1&&!q.none) return onSubmit(true,{ex});
+    onSubmit(false,{msg:`你的算式 = ${fracHTML(v)}，不是 24！+10 秒`,html:true}); };
+}
+
 /* ---------------- 解答顯示（練習檢討與老師講解共用） ---------------- */
 function rectList(q){ const n=q.grid.length, list=[];
   for(let r1=0;r1<n;r1++)for(let r2=r1;r2<n;r2++)for(let c1=0;c1<n;c1++)for(let c2=c1;c2<n;c2++){ let t=0; for(let r=r1;r<=r2;r++)for(let c=c1;c<=c2;c++) t+=q.grid[r][c]; if(t===q.target) list.push([r1,r2,c1,c2]); }
@@ -635,6 +758,7 @@ function viewsAnsHTML(q){
   return `<p class="muted" style="text-align:center;margin:10px 0 0;font-size:14px">${q.ask==='max'?'最多時的擺法（唯一）':'最少時的其中一種擺法'}：</p><div class="qarea">${isoSVG(list,{nx:n,ny:n,nz:Math.max(...q.f,...q.s),floor:true,labels:true},WOOD)}</div>`;
 }
 function reviewHTML(q){
+  if(q.type==='t24') return t24HTML(q);
   if(q.type==='fence'){ const g=fenceGeo(q.n), st=new Int8Array(g.E); q.sol.forEach(e=>st[e]=1);
     return `<div class="qarea">${fenceSVG(q,st,false)}</div><p class="ansline">紅線就是唯一的答案圈</p>`; }
   if(q.grid) return `${rectHTML(q)}<p class="ansline">答案：<b>${q.answer}</b> 個長方形</p>${rectStepper}`;
@@ -655,6 +779,7 @@ function bindReview(el,q){
 }
 /* ---------------- 作答區（數字輸入或圍籬笆畫線） ---------------- */
 function answerUI(game,q){
+  if(game==='t24') return t24AnswerUI(q);
   if(game==='fence') return `<div class="qarea"><div id="fenceBox"></div></div>
     <p class="muted" style="text-align:center;margin:0 0 12px;font-size:14px">點兩點之間畫線，再點一次標 ✕，第三次清除。<br>連成<b>一圈</b>封閉的籬笆；數字＝該格四周有幾條線。</p>
     <div class="ansrow"><button class="btn" id="fclr">清除</button><button class="btn pri" id="sb" style="flex:1">送出</button></div>
@@ -662,8 +787,10 @@ function answerUI(game,q){
   return `${QHTML[game](q)}<div class="ansrow"><input class="t" id="ans" type="number" inputmode="numeric" placeholder="答案" autocomplete="off"><button class="btn pri" id="sb">送出</button></div>
     <div class="feedback" id="fb"></div>`;
 }
-// onSubmit(正確與否) 由呼叫端處理計分；答錯時保留學生畫好的線
+// onSubmit(正確與否, info) 由呼叫端處理計分；答錯時保留學生畫好的線／列好的算式
+// 24 點的 info：{ex: 學生的算式, msg: 答錯時的說明}
 function bindAnswer(game,q,onSubmit){
+  if(game==='t24') return t24Bind(q,onSubmit);
   if(game==='fence'){
     const g=fenceGeo(q.n), st=new Int8Array(g.E), box=$('#fenceBox');
     const render=()=>{ box.innerHTML=fenceSVG(q,st,true); };
@@ -677,8 +804,8 @@ function bindAnswer(game,q,onSubmit){
   const go=()=>{ const v=inp.value.trim(); if(v==='') return; const ok=+v===q.answer; if(!ok){ inp.value=''; inp.focus(); } onSubmit(ok); };
   $('#sb').onclick=go; inp.onkeydown=e=>{ if(e.key==='Enter') go(); };
 }
-const QGEN={ rect:genRect, cube:genCube, fence:(seed,i,diff)=>genFence(seed,i,diff) };
-const QHTML={ rect:rectHTML, cube:cubeHTML, fence:fenceHTML };
+const QGEN={ rect:genRect, cube:genCube, fence:(seed,i,diff)=>genFence(seed,i,diff), t24:(seed,i,diff)=>genT24(seed,i,diff) };
+const QHTML={ rect:rectHTML, cube:cubeHTML, fence:fenceHTML, t24:t24HTML };
 
 /* ---------------- 記憶撲克 ---------------- */
 const RANKS={11:'J',12:'Q',13:'K',14:'A'};
@@ -1050,6 +1177,12 @@ function rulesHTML(game,s){
     <li>格子裡的數字＝這一格四周被畫了幾條線；沒有數字的格子不限。</li>
     <li>每題只有唯一答案。共 ${s.count} 題，送出答錯<b>罰 10 秒</b>，可繼續修改。每題限時 ${fmtLimit(s)}，超時或放棄以滿額限時計入。</li>
     <li>先比答對題數，再比總用時（含罰秒）。${s.limit?`時間上限 ${s.limit} 分鐘。`:''}</li></ul>`;
+  if(game==='t24') return `<ul class="rules">
+    <li>每題 4 張牌（A＝1、J＝11、Q＝12、K＝13），每張都要用、而且只能用一次。</li>
+    <li>點牌和下面的 <b>＋ − × ÷ ( )</b>，列出<b>完整的算式</b>，算出 <b>24</b>。依「先算括號、再乘除、後加減」計算。</li>
+    <li>有些題目<b>無解</b>：確定怎麼算都不會是 24，就按「此題無解」。題目其實有解卻按無解，也算答錯。</li>
+    <li>共 ${s.count} 題，答錯<b>罰 10 秒</b>，可以修改後再送出。每題限時 ${fmtLimit(s)}，超時或按「放棄這題」，這題以滿額限時計入用時。</li>
+    <li>先比答對題數，再比總用時（含罰秒）。${s.limit?`時間上限 ${s.limit} 分鐘。`:''}</li></ul>`;
   return `<ul class="rules">
     <li>16 張牌會公開 <b>${s.memo} 秒</b>，請記住它們的位置。</li>
     <li>牌蓋起來後，公開 3 張<b>公共牌</b>。在 60 秒內從 16 個位置中選 <b>2 張</b>，和公共牌組成 5 張牌的牌型。</li>
@@ -1107,12 +1240,12 @@ function hostView(code){
       app.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{ const g=b.dataset.g, c=room.settings.count, upd={[`rooms/${code}/game`]:g};
         if(g==='fence'&&room.game!=='fence') upd[`rooms/${code}/settings/count`]=2;
         if(g==='mancala'){ if(!room.settings.tsize) upd[`rooms/${code}/settings/tsize`]=5; if(room.settings.mtime===undefined) upd[`rooms/${code}/settings/mtime`]=30; if(!room.settings.bot) upd[`rooms/${code}/settings/bot`]='mid'; }
-        if(QLIMIT_DEFAULT[g]&&g!==room.game) upd[`rooms/${code}/settings/qlimit`]=qlDef(g,room.settings.diff);
+        const nd=fixDiff(g,room.settings.diff); if(nd!==room.settings.diff) upd[`rooms/${code}/settings/diff`]=nd;
+        if(QLIMIT_DEFAULT[g]&&(g!==room.game||nd!==room.settings.diff)) upd[`rooms/${code}/settings/qlimit`]=qlDef(g,nd);
         if(g!=='fence'&&room.game==='fence'&&c<3) upd[`rooms/${code}/settings/count`]=5;
-        if(g!=='fence'&&room.settings.diff==='extreme'){ upd[`rooms/${code}/settings/diff`]='hard'; if(QLIMIT_DEFAULT[g]) upd[`rooms/${code}/settings/qlimit`]=qlDef(g,'hard'); }
         DB.update(upd); });
       app.querySelectorAll('select[data-s]').forEach(el=>el.onchange=()=>{ const v=el.value, upd={[`rooms/${code}/settings/${el.dataset.s}`]:isNaN(+v)?v:+v};
-        if(el.dataset.s==='diff'&&room.game==='fence') upd[`rooms/${code}/settings/qlimit`]=qlDef('fence',v); // 圍籬笆換難度時，限時跟著換
+        if(el.dataset.s==='diff'&&(room.game==='fence'||room.game==='t24')) upd[`rooms/${code}/settings/qlimit`]=qlDef(room.game,v); // 圍籬笆、24 點換難度時，限時跟著換
         DB.update(upd); el.blur(); });
       $('#start').onclick=()=>startGame(code,room);
       return;
@@ -1152,8 +1285,12 @@ function hostView(code){
     const el=$('#qPanel'); if(!el) return;
     const s=room.settings, ended=room.status==='ended', review=ended&&room.game==='rect';
     const qs=[...Array(s.count)].map((_,i)=>QGEN[room.game](room.seed,i,s.diff,s.ctype||'mix'));
-    el.innerHTML=`<h3>題目與答案${review?'（點開題目，可逐一框出長方形）':''}</h3>${ended?'':'<p class="muted" style="margin:-4px 0 8px;font-size:13px">只在老師畫面顯示；按「投影模式」時會隱藏。</p>'}`
-      +qs.map((q,i)=>`<details class="qd" data-i="${i}"><summary>第 ${i+1} 題　${q.type==='fence'?'<b>點開看答案圈</b>':`答案：<b>${q.answer}</b>`}${q.type==='views'?`（${q.ask==='max'?'最多':'最少'}）`:''}</summary><div class="qbody">${QHTML[room.game](q)}${room.game==='cube'?viewsAnsHTML(q):''}
+    // 24 點賽後：逐題列出每位學生答對時寫的算式
+    const t24ppl=i=>{ if(!(ended&&room.game==='t24')) return ''; const ps=sortedPlayers(room);
+      return `<div class="t24ppl"><div class="muted" style="font-size:12px">學生的算式</div>${ps.map(p=>{ const e=p.ex&&p.ex['q'+i], done=(p.qi??p.solved??0)>i;
+        return `<div><b>${esc(p.name)}</b>：${e?`✅ ${esc(e)}`:`<span class="muted">${done?'放棄／超時':'沒作答到'}</span>`}</div>`; }).join('')||'<span class="muted">沒有學生</span>'}</div>`; };
+    el.innerHTML=`<h3>題目與答案${review?'（點開題目，可逐一框出長方形）':''}${ended&&room.game==='t24'?'（點開題目，看全部解法和每位學生的算式）':''}</h3>${ended?'':'<p class="muted" style="margin:-4px 0 8px;font-size:13px">只在老師畫面顯示；按「投影模式」時會隱藏。</p>'}`
+      +qs.map((q,i)=>`<details class="qd" data-i="${i}"><summary>第 ${i+1} 題　${q.type==='fence'?'<b>點開看答案圈</b>':`答案：<b>${q.answer}</b>`}${q.type==='views'?`（${q.ask==='max'?'最多':'最少'}）`:''}</summary><div class="qbody">${QHTML[room.game](q)}${room.game==='cube'?viewsAnsHTML(q):''}${t24ppl(i)}
         ${review?rectStepper:''}</div></details>`).join('');
     if(!review) return;
     el.querySelectorAll('details.qd').forEach(d=>bindReview(d,qs[+d.dataset.i]));
@@ -1267,14 +1404,14 @@ async function startGame(code,room){
   upd[`rooms/${code}/status`]='playing';
   upd[`rooms/${code}/startAt`]=t+COUNTDOWN_MS;
   upd[`rooms/${code}/endedAt`]=null;
-  for(const id of Object.keys(room.players||{})) for(const k of ['solved','qi','skipped','skipPen','wrong','lastAt','finishAt','pts']) upd[`rooms/${code}/players/${id}/${k}`]=null;
+  for(const id of Object.keys(room.players||{})) for(const k of ['solved','qi','skipped','skipPen','wrong','lastAt','finishAt','pts','ex']) upd[`rooms/${code}/players/${id}/${k}`]=null;
   upd[`rooms/${code}/poker`]= room.game==='poker'?{round:1,phase:'memo',phaseAt:t+COUNTDOWN_MS}:null;
   upd[`rooms/${code}/mc`]= room.game==='mancala'?mcMakeTables(room,seed):null;
   await DB.update(upd);
 }
 async function resetRoom(code,room){
   const upd={[`rooms/${code}/status`]:'lobby',[`rooms/${code}/poker`]:null,[`rooms/${code}/mc`]:null,[`rooms/${code}/startAt`]:null,[`rooms/${code}/endedAt`]:null};
-  for(const id of Object.keys(room.players||{})) for(const k of ['solved','qi','skipped','skipPen','wrong','lastAt','finishAt','pts']) upd[`rooms/${code}/players/${id}/${k}`]=null;
+  for(const id of Object.keys(room.players||{})) for(const k of ['solved','qi','skipped','skipPen','wrong','lastAt','finishAt','pts','ex']) upd[`rooms/${code}/players/${id}/${k}`]=null;
   await DB.update(upd);
 }
 let tickBusy=false;
@@ -1319,6 +1456,7 @@ function practiceView(){
   const saved=(()=>{ try{ return JSON.parse(localStorage.getItem('tlarena_prac_cfg'))||{}; }catch{ return {}; } })();
   let cfg={game:'rect',...DEFAULT_SETTINGS,count:5,limit:0,rounds:3,...saved};
   if(![10,15,20].includes(cfg.memo)) cfg.memo=20;
+  cfg.diff=fixDiff(cfg.game,cfg.diff);
   if(!cfg.bot) cfg.bot='mid';
   if(!cfg.qlimit) cfg.qlimit=qlDef(cfg.game,cfg.diff)||90;
   if(!cfg.mplayers) cfg.mplayers=4;
@@ -1342,10 +1480,10 @@ function practiceView(){
       <button class="btn pri block" id="go">開始練習</button></div>`;
     app.querySelectorAll('[data-g]').forEach(el=>el.onclick=()=>{ const prevG=cfg.game; cfg.game=el.dataset.g;
       if(cfg.game==='fence'&&prevG!=='fence') cfg.count=2; else if(prevG==='fence'&&cfg.game!=='fence') cfg.count=5;
-      if(cfg.game!=='fence'&&cfg.diff==='extreme') cfg.diff='hard';
+      cfg.diff=fixDiff(cfg.game,cfg.diff);
       if(QLIMIT_DEFAULT[cfg.game]&&prevG!==cfg.game) cfg.qlimit=qlDef(cfg.game,cfg.diff);
       save(); setup(); });
-    app.querySelectorAll('select[data-s]').forEach(el=>el.onchange=()=>{ const v=el.value; cfg[el.dataset.s]=isNaN(+v)?v:+v; if(el.dataset.s==='diff'&&cfg.game==='fence') cfg.qlimit=qlDef('fence',v); save(); setup(); });
+    app.querySelectorAll('select[data-s]').forEach(el=>el.onchange=()=>{ const v=el.value; cfg[el.dataset.s]=isNaN(+v)?v:+v; if(el.dataset.s==='diff'&&(cfg.game==='fence'||cfg.game==='t24')) cfg.qlimit=qlDef(cfg.game,v); save(); setup(); });
     $('#go').onclick=()=>{ cfg.seed=Math.floor(Math.random()*1e9); if(cfg.game==='mancala') return mancalaRun(cfg,()=>setup(),timers); cfg.game==='poker'?pokerRun():timedRun(); };
   }
   function save(){ try{ localStorage.setItem('tlarena_prac_cfg',JSON.stringify({game:cfg.game,count:cfg.count,diff:cfg.diff,ctype:cfg.ctype,rounds:cfg.rounds,memo:cfg.memo,bot:cfg.bot,mplayers:cfg.mplayers,qlimit:cfg.qlimit})); }catch{} }
@@ -1372,7 +1510,7 @@ function practiceView(){
     const skip=(timeout)=>{ if(curQ!==qi) return; curQ=-1; const t=Date.now(); skipPen+=timeout?0:Math.max(0,qStart+lim-t); skipped++; showReview(timeout?'timeout':'skip'); };
     // 機器人：依遊戲與難度估計每題用時，再依強度調整；可能答錯被罰秒
     const bot=cfg.bot!=='none'?BOT[cfg.bot]:null, botCum=[];
-    if(bot){ const base={rect:{easy:25,normal:45,hard:70},cube:{easy:25,normal:45,hard:70},fence:{easy:90,normal:200,hard:360,extreme:540}}[cfg.game][cfg.diff]*1000, br=seedRng(cfg.seed,777); let c=0;
+    if(bot){ const base={rect:{easy:25,normal:45,hard:70},cube:{easy:25,normal:45,hard:70},fence:{easy:90,normal:200,hard:360,extreme:540},t24:{easy:30,hard:70}}[cfg.game][cfg.diff]*1000, br=seedRng(cfg.seed,777); let c=0;
       for(let i=0;i<cfg.count;i++){ c+=base*bot.f*(0.7+0.6*br()); if(br()<bot.w) c+=PENALTY_MS; botCum.push(c); } }
     const botText=()=>{ if(!bot||!start) return ''; const el=elapsed(), k=botCum.filter(t=>t<=el).length; return k>=cfg.count?`🤖 ${bot.name}：已完成（${fmt1(botCum[cfg.count-1])}）`:`🤖 ${bot.name}：第 ${k+1} / ${cfg.count} 題`; };
     countdown(()=>{ start=Date.now(); ask(); });
@@ -1390,9 +1528,9 @@ function practiceView(){
       $('#giveup').onclick=()=>{ if(confirm(`確定放棄第 ${qi+1} 題？這題會以滿額限時 ${fmtLimit(cfg)} 計入用時。`)) skip(false); };
       $('#quit').onclick=()=>setup();
       let fbT=null;
-      bindAnswer(cfg.game,q,(ok)=>{ const fb=$('#fb'); clearTimeout(fbT);
+      bindAnswer(cfg.game,q,(ok,info)=>{ const fb=$('#fb'); clearTimeout(fbT);
         if(ok){ $('#sb').disabled=true; curQ=-1; solvedN++; showReview('ok'); }
-        else{ wrong++; fb.className='feedback bad'; fb.textContent=`答錯了！+10 秒`; fbT=setTimeout(()=>{ fb.textContent=''; },1800); const pn=app.querySelector('.pen'); if(pn) pn.textContent=`（含罰 ${Math.round((wrong*PENALTY_MS+skipPen)/1000)} 秒）`; } });
+        else{ wrong++; fb.className='feedback bad'; if(info&&info.msg) fb.innerHTML=info.msg; else fb.textContent=`答錯了！+10 秒`; fbT=setTimeout(()=>{ fb.textContent=''; },info&&info.msg?3500:1800); const pn=app.querySelector('.pen'); if(pn) pn.textContent=`（含罰 ${Math.round((wrong*PENALTY_MS+skipPen)/1000)} 秒）`; } });
     }
     // 每題結束後的答案頁（計時暫停）
     function showReview(kind){
@@ -1585,16 +1723,18 @@ function playView(code){
       <div class="qhead"><b style="font-size:18px">第 ${qi+1} 題 <span class="qleft" id="ql"></span></b><span class="qnum">共 ${s.count} 題 <button class="btn small ghost" id="giveup" style="margin-left:6px">放棄這題</button></span></div>
       <div class="bar" style="margin-bottom:14px"><i style="width:${qi/s.count*100}%"></i></div>
       ${answerUI(room.game,q)}</div>`;
-    bindAnswer(room.game,q,async(ok)=>{
+    bindAnswer(room.game,q,async(ok,info)=>{
       const fb=$('#fb'); clearTimeout(fbTimer);
       if(ok){
         const t2=now(), upd={[`rooms/${code}/players/${me}/solved`]:(p.solved||0)+1,[`rooms/${code}/players/${me}/qi`]:qi+1,[`rooms/${code}/players/${me}/lastAt`]:t2};
         if(qi+1>=s.count) upd[`rooms/${code}/players/${me}/finishAt`]=t2;
         $('#sb').disabled=true; fb.className='feedback ok'; fb.textContent='答對！';
+        // 24 點：另外存學生的算式給老師賽後看（分開寫入，失敗也不影響計分）
+        if(info&&info.ex) DB.update({[`rooms/${code}/players/${me}/ex/q${qi}`]:info.ex}).catch(()=>{});
         await DB.update(upd);
       }else{
-        fb.className='feedback bad'; fb.textContent='答錯了！+10 秒';
-        fbTimer=setTimeout(()=>{ fb.textContent=''; },1800);
+        fb.className='feedback bad'; if(info&&info.msg) fb.innerHTML=info.msg; else fb.textContent='答錯了！+10 秒';
+        fbTimer=setTimeout(()=>{ fb.textContent=''; },info&&info.msg?3500:1800);
         await DB.update({[`rooms/${code}/players/${me}/wrong`]:(room.players[me].wrong||0)+1});
       }
     });
