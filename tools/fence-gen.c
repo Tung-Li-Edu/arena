@@ -119,13 +119,39 @@ static int logicSolve(signed char*st,int allowLA){
     if(!prog) return 0;
   }
 }
+
+static double SNAKE=4.0, BORDERW=0.3, MINLOOP=0.6, MAXBORDER=0.2;
+static int makeRegion2(void){
+  for(int t=0;t<300;t++){
+    memset(inR,0,sizeof(int)*N*N); { int r=ri(1,N-2), c=ri(1,N-2); inR[r*N+c]=1; } int size=1;
+    int target=(int)(N*N*(0.35+0.2*rf()));
+    for(int g=0;size<target&&g<40000;g++){
+      // 外圍候選格，偏好「只接一格」的（長出細長枝條，彎折多），少碰外框
+      int cand[MAXN*MAXN]; double w[MAXN*MAXN], tot=0; int cn=0;
+      for(int i=0;i<N*N;i++) if(!inR[i]){ int r=i/N,c=i%N, k=at(r-1,c)+at(r+1,c)+at(r,c-1)+at(r,c+1); if(!k) continue;
+        double ww=(k==1?SNAKE:1.0)*((r==0||c==0||r==N-1||c==N-1)?BORDERW:1.0); cand[cn]=i; w[cn]=ww; tot+=ww; cn++; }
+      if(!cn) break;
+      double x=rf()*tot; int p=cand[cn-1]; for(int j=0;j<cn;j++){ x-=w[j]; if(x<=0){ p=cand[j]; break; } }
+      inR[p]=1; if(regionOK()) size++; else inR[p]=0;
+    }
+    if(size<target*0.85||!regionOK()) continue;
+    // 量圍籬長度與貼外框的比例
+    int L=0,Bd=0;
+    for(int r=0;r<=N;r++)for(int c=0;c<N;c++) if(at(r-1,c)!=at(r,c)){ L++; if(r==0||r==N) Bd++; }
+    for(int r=0;r<N;r++)for(int c=0;c<=N;c++) if(at(r,c-1)!=at(r,c)){ L++; if(c==0||c==N) Bd++; }
+    if(L<MINLOOP*N*N||Bd>MAXBORDER*L) continue;
+    return 1;
+  }
+  return 0;
+}
 int main(int argc,char**argv){
   N=atoi(argv[1]); int CNT=atoi(argv[2]); rs=(uint64_t)atoll(argv[3])*2654435761ULL+88172645463325252ULL; double dens=atof(argv[4]);
   long LIM=argc>5?atol(argv[5]):200000;
+  if(argc>9){ SNAKE=atof(argv[6]); BORDERW=atof(argv[7]); MINLOOP=atof(argv[8]); MAXBORDER=atof(argv[9]); }
   geo();
   int made=0;
   while(made<CNT){
-    if(!makeRegion()) continue;
+    if(getenv("OLD")?!makeRegion():!makeRegion2()) continue;
     signed char on[MAXE]; memset(on,0,E);
     for(int r=0;r<=N;r++)for(int c=0;c<N;c++) if(at(r-1,c)!=at(r,c)) on[hId(r,c)]=1;
     for(int r=0;r<N;r++)for(int c=0;c<=N;c++) if(at(r,c-1)!=at(r,c)) on[vId(r,c)]=1;
