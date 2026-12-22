@@ -171,6 +171,23 @@ tr.turn td{background:#1c2c4a}
 .t24more summary{text-align:center;color:var(--blue);cursor:pointer;font-size:14px;margin-bottom:6px}
 .t24ppl{font-size:14px;line-height:1.9;margin:6px 0 4px;padding:8px 12px;background:var(--bg2);border-radius:10px}
 .t24ppl b{color:var(--text)}
+.nbq,.nba{text-align:center;border-radius:14px;padding:12px 10px;margin:10px auto;max-width:420px;background:#0b111b;border:1px solid var(--line)}
+.nblab{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+.nbbig{font-size:clamp(40px,13vw,60px);font-weight:900;font-family:Georgia,"Times New Roman",serif;line-height:1.15}
+.nbmid{font-size:clamp(30px,9vw,42px);font-weight:800;font-family:Georgia,"Times New Roman",serif}
+.nbbox{display:inline-block;min-width:1.1em;border:2px solid var(--muted);border-radius:8px;padding:0 6px;line-height:1.1}
+.nbbox.on{border-color:var(--gold);color:var(--gold)}
+.nbhint{opacity:.32}
+.nba.ok{border-color:var(--ok);color:var(--ok)}.nba.bad{border-color:var(--bad);color:var(--bad)}
+.nba small{font-size:15px;margin-left:8px}
+.nbempty .nbbig{font-size:28px;padding:10px 0}
+.nbpad{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;max-width:420px;margin:12px auto 0}
+.nbpad .key{font-size:28px;padding:14px 0;font-weight:800}
+.nbbeat{height:6px}.nbbeat i{transition:none}
+.nbrev{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 12px;font-size:16px}
+.nbrev .ok small{color:var(--ok)}.nbrev .bad small{color:var(--bad)}.nbrev .miss small{color:var(--muted)}
+.nbgrid td,.nbgrid th{text-align:center;padding:6px 5px;font-size:13px}.nbgrid td:first-child{text-align:left;white-space:nowrap}
+.nbgrid td.ok{color:var(--ok)}.nbgrid td.bad{color:var(--bad)}.nbgrid td.miss{color:var(--muted)}
 .foot{max-width:1100px;margin:40px auto 0;padding:18px 16px 28px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;line-height:1.8;text-align:center}
 .botline{font-size:14px;color:var(--blue);font-weight:600}
 .vs{display:flex;justify-content:center;gap:18px;align-items:center;margin:10px 0}
@@ -203,7 +220,7 @@ const FIREBASE_CONFIG = {
   appId: "1:162524103301:web:79ccd10e7f8083dd3f5fec"
 };
 
-const APP_VERSION = '2026.12.14-2'; // 每次更新網站都要改，用來偵測老師與學生的網頁版本不一致
+const APP_VERSION = '2026.12.22-1'; // 每次更新網站都要改，用來偵測老師與學生的網頁版本不一致
 const MAX_PLAYERS = 20;
 const PENALTY_MS = 10000;          // 答錯罰 10 秒
 const POKER_PICK_MS = 60000;       // 記憶撲克：選牌時間
@@ -215,15 +232,16 @@ const GAMES = {
   cube: { name:'數方塊', desc:'立體圖、三視圖、塗色方塊', timed:true },
   fence:{ name:'圍籬笆', desc:'用數字推理，連出一圈籬笆', timed:true },
   t24:{ name:'24 點', desc:'用四張牌列出算式算出 24，也可能無解', timed:true },
+  nb:{ name:'時差計算', desc:'看新題、答舊題，腦袋同時記住好幾題', timed:false },
   poker:{ name:'記憶撲克', desc:'記住 16 張牌，組出最大牌型', timed:false },
   mancala:{ name:'三色平衡', desc:'輪流播棋，三色分數要平衡（分桌對戰）', timed:false },
 };
 const DIFF_NAME = { easy:'簡單', normal:'普通', hard:'困難', extreme:'極限' };
 // 難度選項：圍籬笆多一級「極限」
-const diffOpts=g=>g==='t24'?[['easy','簡單'],['hard','困難']]:[['easy','簡單'],['normal','普通'],['hard','困難'],...(g==='fence'?[['extreme','極限']]:[])];
+const diffOpts=g=>g==='nb'?[['easy','記 2 題（基礎）'],['normal','記 3 題（進階）'],['hard','記 4 題（困難）']]:g==='t24'?[['easy','簡單'],['hard','困難']]:[['easy','簡單'],['normal','普通'],['hard','困難'],...(g==='fence'?[['extreme','極限']]:[])];
 // 換遊戲時把難度換成該遊戲有的選項（24 點只有簡單／困難；只有圍籬笆有極限）
 const fixDiff=(g,d)=>g==='t24'?(d==='hard'||d==='extreme'?'hard':'easy'):(g!=='fence'&&d==='extreme'?'hard':d);
-const DEFAULT_SETTINGS = { count:5, diff:'normal', limit:10, rounds:5, memo:20, ctype:'mix', qlimit:90, tsize:5, mtime:30, bot:'mid' };
+const DEFAULT_SETTINGS = { count:5, diff:'normal', limit:10, rounds:5, memo:20, ctype:'mix', qlimit:90, tsize:5, mtime:30, bot:'mid', beat:3 };
 const QLIMIT_DEFAULT = { rect:90, cube:60, fence:300, t24:60 }; // 每題限時（秒）的預設值
 const FENCE_QLIMIT = { easy:180, normal:300, hard:600, extreme:900 }; // 圍籬笆依難度的每題限時預設
 const T24_QLIMIT = { easy:60, hard:120 }; // 24 點依難度的每題限時預設
@@ -746,6 +764,80 @@ function t24Bind(q,onSubmit){
     onSubmit(false,{msg:`你的算式 = ${fracHTML(v)}，不是 24！+10 秒`,html:true}); };
 }
 
+/* ---------------- 時差計算（看新題、答舊題；參考《腦鍛鍊》記憶計算） ---------------- */
+const NB_GAP={easy:2,normal:3,hard:4};   // 要記住的題數：出現第 n+1 題時回答第 1 題
+const NB_HINTS=3;                        // 前 3 次作答淡淡顯示要答的題目
+const nbGap=d=>NB_GAP[d]||2;
+const nbTotalBeats=s=>s.count+nbGap(s.diff);
+const nbCache=new Map();
+// 一位數加減，答案都在 0～9；少出 0，也不連續出一樣的題目
+function genNb(seed,i){
+  let list=nbCache.get(seed); if(!list){ list=[]; nbCache.set(seed,list); }
+  while(list.length<=i){
+    const rng=seedRng(seed,8000+list.length), prev=list[list.length-1]; let q;
+    for(let t=0;t<30;t++){
+      const op=rng()<0.5?'+':'−'; let a,b;
+      if(op==='+'){ a=ri(rng,0,9); b=ri(rng,0,9-a); } else { a=ri(rng,1,9); b=ri(rng,0,a); }
+      const ans=op==='+'?a+b:a-b;
+      if((a===0||b===0||ans===0)&&rng()<0.8) continue; // 有 0 的題目（含 a−a）少出
+      q={a,b,op,ans};
+      if(!prev||prev.a!==q.a||prev.b!==q.b||prev.op!==q.op) break;
+    }
+    list.push(q);
+  }
+  return list[i];
+}
+const nbQText=q=>`${q.a} ${q.op} ${q.b}`;
+// 一位學生的成績：ans 是 {a0:數字, a1:…}；beatsDone＝已經結束的拍數（用來算漏答）
+function nbScore(seed,s,ans,beatsDone){
+  const n=nbGap(s.diff); let ok=0, bad=0, miss=0;
+  for(let j=0;j<s.count;j++){ const d=ans&&ans['a'+j];
+    if(d!==undefined&&d!==null){ if(+d===genNb(seed,j).ans) ok++; else bad++; }
+    else if(j+n<beatsDone) miss++; }
+  return {ok,bad,miss};
+}
+// 作答畫面（練習與比賽共用）：k＝第幾拍，ans＝已作答
+function nbScreenHTML(seed,s,k,ans,head){
+  const n=nbGap(s.diff), T=nbTotalBeats(s), j=k-n;
+  const top=k<s.count
+    ?`<div class="nbq"><span class="nblab">第 ${k+1} 題${k<n?`　先記住（還要記 ${n-k} 題才開始作答）`:''}</span><div class="nbbig">${nbQText(genNb(seed,k))} = <span class="nbbox">?</span></div></div>`
+    :`<div class="nbq nbempty"><span class="nblab">沒有新題目了</span><div class="nbbig muted">繼續回答</div></div>`;
+  let row='';
+  if(j>=0){ const q=genNb(seed,j), d=ans&&ans['a'+j];
+    if(d!==undefined&&d!==null){ const ok=+d===q.ans;
+      row=`<div class="nba ${ok?'ok':'bad'}"><span class="nblab">第 ${j+1} 題</span><div class="nbmid">${nbQText(q)} = ${q.ans} ${ok?'✓':`✗<small>你答 ${d}</small>`}</div></div>`; }
+    else row=`<div class="nba"><span class="nblab">回答第 ${j+1} 題（${n} 題前那題）</span><div class="nbmid">${j<NB_HINTS?`<span class="nbhint">${nbQText(q)}</span>`:'? ? ?'} = <span class="nbbox on">□</span></div></div>`;
+  }else row=`<div class="nba wait"><span class="nblab">還不用作答</span><div class="nbmid muted">記住上面的題目</div></div>`;
+  const can=j>=0&&!(ans&&ans['a'+j]!==undefined&&ans['a'+j]!==null);
+  return `${head||''}<div class="bar nbbeat"><i id="nbBar" style="width:0%"></i></div>
+    <div class="qhead" style="margin-top:8px"><b>第 ${Math.min(k+1,T)} / ${T} 拍</b><span class="qnum">記 ${n} 題 · 每 ${s.beat||3} 秒一拍</span></div>
+    ${top}${row}
+    <div class="nbpad">${[1,2,3,4,5,6,7,8,9,0].map(d=>`<button class="btn key" data-d="${d}" ${can?'':'disabled'}>${d}</button>`).join('')}</div>`;
+}
+function nbBindPad(root,onDigit){ root.querySelectorAll('.nbpad [data-d]').forEach(b=>b.onclick=()=>{ if(!b.disabled) onDigit(+b.dataset.d); }); }
+function nbBeatBar(startAt,beatMs,t){ const el=$('#nbBar'); if(el) el.style.width=Math.min(100,((t-startAt)%beatMs)/beatMs*100)+'%'; }
+// 逐題檢討：題目、答案、作答情形
+function nbReviewHTML(seed,s,ans){
+  return `<div class="nbrev">${[...Array(s.count)].map((_,j)=>{ const q=genNb(seed,j), d=ans&&ans['a'+j], has=d!==undefined&&d!==null, ok=has&&+d===q.ans;
+    return `<div class="${has?(ok?'ok':'bad'):'miss'}"><span class="muted">${j+1}.</span> ${nbQText(q)} = <b>${q.ans}</b> <small>${has?(ok?'✓':`✗ 答 ${d}`):'漏答'}</small></div>`; }).join('')}</div>`;
+}
+// 比賽排名：只比答對題數，同分並列
+function nbRows(room){
+  const s=room.settings, beats=room.status==='ended'?Infinity:Math.max(0,Math.floor((now()-room.startAt)/((s.beat||3)*1000)));
+  const rows=sortedPlayers(room).map(p=>({...p,...nbScore(room.seed,s,p.nb,beats)})).sort((a,b)=>b.ok-a.ok);
+  let prev=null, rk=0; rows.forEach((r,i)=>{ if(r.ok!==prev){ rk=i+1; prev=r.ok; } r.rank=rk; });
+  return rows;
+}
+function nbTable(rows,me){
+  return `<table class="t"><tr><th>名次</th><th>姓名</th><th>答對</th><th>答錯</th><th>漏答</th></tr>${rows.map(r=>`<tr class="${r.id===me?'me':''}"><td class="rk">${r.rank}</td><td>${esc(r.name)}</td><td><b>${r.ok}</b></td><td>${r.bad?`<span class="pen">${r.bad}</span>`:0}</td><td>${r.miss}</td></tr>`).join('')}</table>`;
+}
+// 老師賽後：每位學生逐題 ✓ ✗ －
+function nbGridHTML(room){
+  const s=room.settings, ps=nbRows(room);
+  return `<div style="overflow-x:auto"><table class="t nbgrid"><tr><th>姓名</th>${[...Array(s.count)].map((_,j)=>`<th title="${nbQText(genNb(room.seed,j))} = ${genNb(room.seed,j).ans}">${j+1}</th>`).join('')}</tr>
+    ${ps.map(p=>`<tr><td>${esc(p.name)}</td>${[...Array(s.count)].map((_,j)=>{ const d=p.nb&&p.nb['a'+j], has=d!==undefined&&d!==null; return `<td class="${has?(+d===genNb(room.seed,j).ans?'ok':'bad'):'miss'}">${has?(+d===genNb(room.seed,j).ans?'✓':'✗'):'－'}</td>`; }).join('')}</tr>`).join('')}</table></div>`;
+}
+
 /* ---------------- 解答顯示（練習檢討與老師講解共用） ---------------- */
 function rectList(q){ const n=q.grid.length, list=[];
   for(let r1=0;r1<n;r1++)for(let r2=r1;r2<n;r2++)for(let c1=0;c1<n;c1++)for(let c2=c1;c2<n;c2++){ let t=0; for(let r=r1;r<=r2;r++)for(let c=c1;c<=c2;c++) t+=q.grid[r][c]; if(t===q.target) list.push([r1,r2,c1,c2]); }
@@ -1159,6 +1251,12 @@ function mcRankTable(rows,me){
 }
 
 function rulesHTML(game,s){
+  if(game==='nb'){ const n=nbGap(s.diff); return `<ul class="rules">
+    <li>每 <b>${s.beat||3} 秒</b>出一題一位數加減法（答案都是 0～9）。</li>
+    <li>不是回答眼前這題，而是回答 <b>${n} 題前</b>出現的那題：出現第 ${n+1} 題時，要回答第 1 題；出現第 ${n+2} 題時回答第 2 題……腦袋要一直記住 ${n} 題的答案。</li>
+    <li>前 ${n} 題只要記住。之後每一拍點一個數字作答，每題只能答一次，這一拍結束還沒答就算<b>漏答</b>。</li>
+    <li>前 ${NB_HINTS} 次作答會淡淡顯示要答的題目當提示。</li>
+    <li>共 ${s.count} 題，依<b>答對題數</b>排名，同分並列。</li></ul>`; }
   if(game==='mancala') return mcRulesHTML(s);
   if(game==='rect') return `<ul class="rules">
     <li>畫面出現一個數字方格和一個<b>目標數字</b>。</li>
@@ -1243,6 +1341,8 @@ function hostView(code){
         const nd=fixDiff(g,room.settings.diff); if(nd!==room.settings.diff) upd[`rooms/${code}/settings/diff`]=nd;
         if(QLIMIT_DEFAULT[g]&&(g!==room.game||nd!==room.settings.diff)) upd[`rooms/${code}/settings/qlimit`]=qlDef(g,nd);
         if(g!=='fence'&&room.game==='fence'&&c<3) upd[`rooms/${code}/settings/count`]=5;
+        if(g==='nb'&&room.game!=='nb'){ upd[`rooms/${code}/settings/count`]=20; if(!room.settings.beat) upd[`rooms/${code}/settings/beat`]=3; }
+        if(g!=='nb'&&room.game==='nb') upd[`rooms/${code}/settings/count`]=g==='fence'?2:5;
         DB.update(upd); });
       app.querySelectorAll('select[data-s]').forEach(el=>el.onchange=()=>{ const v=el.value, upd={[`rooms/${code}/settings/${el.dataset.s}`]:isNaN(+v)?v:+v};
         if(el.dataset.s==='diff'&&(room.game==='fence'||room.game==='t24')) upd[`rooms/${code}/settings/qlimit`]=qlDef(room.game,v); // 圍籬笆、24 點換難度時，限時跟著換
@@ -1267,7 +1367,27 @@ function hostView(code){
     if($('#proj')) $('#proj').onclick=()=>{ projector=!projector; draw(control); };
     if($('#endNow')) $('#endNow').onclick=()=>{ if(confirm('確定要現在結束比賽？')) DB.update({[`rooms/${code}/status`]:'ended',[`rooms/${code}/endedAt`]:now()}); };
     if($('#again')) $('#again').onclick=()=>resetRoom(code,room);
-    if(room.game==='poker') drawPokerHost(control); else if(room.game==='mancala') drawMcHost(); else { live(); buildQPanel(); }
+    if(room.game==='poker') drawPokerHost(control); else if(room.game==='mancala') drawMcHost(); else if(room.game==='nb') drawNbHost(); else { live(); buildQPanel(); }
+  }
+  // 時差計算：比賽中每拍更新排名；結束後顯示逐題對錯表
+  function drawNbHost(){
+    const body=$('#hostBody'), title=$('#hTitle'), s=room.settings;
+    if(room.status==='ended'){
+      title.textContent='最終排名';
+      body.innerHTML=`<div class="card">${nbTable(nbRows(room),null)}</div>
+        <div class="card" style="margin-top:14px"><h3>每位學生逐題作答（✓ 答對、✗ 答錯、－ 漏答）</h3>${nbGridHTML(room)}</div>
+        <div class="card" style="margin-top:14px"><h3>題目與答案</h3>${nbReviewHTML(room.seed,s,null).replace(/<small>漏答<\/small>/g,'')}</div>`;
+      return;
+    }
+    liveNbHost();
+  }
+  function liveNbHost(){
+    if(room.status!=='playing') return;
+    const body=$('#hostBody'), title=$('#hTitle'), s=room.settings, t=now(); if(!body||!title) return;
+    if(t<room.startAt){ title.textContent='準備開始'; body.innerHTML=`<div class="bigmsg"><div class="n">${Math.ceil((room.startAt-t)/1000)}</div></div>`; return; }
+    const T=nbTotalBeats(s), k=Math.min(T,Math.floor((t-room.startAt)/((s.beat||3)*1000)));
+    title.textContent=k>=T?'作答結束，統計中…':`第 ${k+1} / ${T} 拍`;
+    body.innerHTML=`<div class="card"><div class="statline"><span class="muted">記 ${nbGap(s.diff)} 題 · ${s.count} 題 · 每 ${s.beat||3} 秒一拍</span><span class="muted">依答對題數排名</span></div>${nbTable(nbRows(room),null)}</div>`;
   }
   function drawMcHost(){
     const body=$('#hostBody'), title=$('#hTitle'); const mc=room.mc||{};
@@ -1299,6 +1419,7 @@ function hostView(code){
     if(!room||room.status==='lobby') return;
     if(room.game==='poker') return livePokerHost();
     if(room.game==='mancala') return liveMcTimers(room,$('#hostBody'));
+    if(room.game==='nb') return liveNbHost();
     const rows=timedRows(room), done=rows.filter(r=>r.finished).length, t=now();
     const title=$('#hTitle'), body=$('#hostBody'); if(!title||!body) return;
     if(room.status==='playing'&&t<room.startAt){ title.textContent='準備開始'; body.innerHTML=`<div class="bigmsg"><div class="n">${Math.ceil((room.startAt-t)/1000)}</div></div>`; return; }
@@ -1349,6 +1470,7 @@ function hostView(code){
 function settingsHTML(game,s,control){
   const sel=(k,label,opts)=>`<div><label class="f" style="margin-top:0">${label}</label><select data-s="${k}" ${control?'':'disabled'}>${opts.map(([v,t])=>`<option value="${v}" ${String(s[k])===String(v)?'selected':''}>${t}</option>`).join('')}</select></div>`;
   if(game==='mancala') return sel('tsize','每桌人數',[3,4,5,6,7,8,9,10].map(n=>[n,n+' 人']))+sel('mtime','每步限時',[[15,'15 秒'],[30,'30 秒'],[60,'1 分鐘'],[0,'不限']])+sel('bot','補位 AI 強度',[['easy','🤖 新手'],['mid','🤖 高手'],['hard','🤖 大師']]);
+  if(game==='nb') return sel('count','題數',[10,15,20,25,30].map(n=>[n,n+' 題']))+sel('diff','要記住幾題',diffOpts('nb'))+sel('beat','節拍（每題幾秒）',[[2,'2 秒'],[3,'3 秒'],[4,'4 秒'],[5,'5 秒']]);
   if(game==='poker') return sel('rounds','局數',[[3,'3 局'],[5,'5 局'],[7,'7 局'],[10,'10 局']])+sel('memo','記憶時間',[[10,'10 秒'],[15,'15 秒'],[20,'20 秒']]);
   return (game==='cube'?sel('ctype','題型',[['mix','綜合（輪流出）'],['count','數方塊'],['views','三視圖最多／最少'],['paint','塗色方塊']]):'')
     +sel('count','題數',(game==='fence'?[1,2,3,4,5]:[3,4,5,6,7,8,9,10]).map(n=>[n,n+' 題']))
@@ -1404,14 +1526,14 @@ async function startGame(code,room){
   upd[`rooms/${code}/status`]='playing';
   upd[`rooms/${code}/startAt`]=t+COUNTDOWN_MS;
   upd[`rooms/${code}/endedAt`]=null;
-  for(const id of Object.keys(room.players||{})) for(const k of ['solved','qi','skipped','skipPen','wrong','lastAt','finishAt','pts','ex']) upd[`rooms/${code}/players/${id}/${k}`]=null;
+  for(const id of Object.keys(room.players||{})) for(const k of ['solved','qi','skipped','skipPen','wrong','lastAt','finishAt','pts','ex','nb']) upd[`rooms/${code}/players/${id}/${k}`]=null;
   upd[`rooms/${code}/poker`]= room.game==='poker'?{round:1,phase:'memo',phaseAt:t+COUNTDOWN_MS}:null;
   upd[`rooms/${code}/mc`]= room.game==='mancala'?mcMakeTables(room,seed):null;
   await DB.update(upd);
 }
 async function resetRoom(code,room){
   const upd={[`rooms/${code}/status`]:'lobby',[`rooms/${code}/poker`]:null,[`rooms/${code}/mc`]:null,[`rooms/${code}/startAt`]:null,[`rooms/${code}/endedAt`]:null};
-  for(const id of Object.keys(room.players||{})) for(const k of ['solved','qi','skipped','skipPen','wrong','lastAt','finishAt','pts','ex']) upd[`rooms/${code}/players/${id}/${k}`]=null;
+  for(const id of Object.keys(room.players||{})) for(const k of ['solved','qi','skipped','skipPen','wrong','lastAt','finishAt','pts','ex','nb']) upd[`rooms/${code}/players/${id}/${k}`]=null;
   await DB.update(upd);
 }
 let tickBusy=false;
@@ -1421,6 +1543,7 @@ async function hostTick(code,room){
   try{
     const t=now(), s=room.settings;
     if(room.game==='mancala') await mcHostTick(code,room);
+    else if(room.game==='nb'){ const end=room.startAt+nbTotalBeats(s)*(s.beat||3)*1000+800; if(t>=end) await DB.update({[`rooms/${code}/status`]:'ended',[`rooms/${code}/endedAt`]:end}); }
     else if(GAMES[room.game].timed){
       const ps=Object.values(room.players||{});
       const deadline=s.limit?room.startAt+s.limit*60000:Infinity;
@@ -1460,9 +1583,10 @@ function practiceView(){
   if(!cfg.bot) cfg.bot='mid';
   if(!cfg.qlimit) cfg.qlimit=qlDef(cfg.game,cfg.diff)||90;
   if(!cfg.mplayers) cfg.mplayers=4;
+  if(![2,3,4,5].includes(cfg.beat)) cfg.beat=3;
   const BOT={easy:{name:'新手',f:1.6,w:.3,mem:.45},mid:{name:'高手',f:1,w:.15,mem:.7},hard:{name:'大師',f:.6,w:.05,mem:.9}};
   const botSel=()=>sel2('bot','機器人對手',[['none','不要對手'],['easy','🤖 新手'],['mid','🤖 高手'],['hard','🤖 大師']]);
-  const bestKey=c=>c.game==='poker'?`tlarena_best_poker_${c.rounds}_${c.memo}`:`tlarena_best_${c.game}_${c.game==='cube'?(c.ctype||'mix'):''}_${c.diff}_${c.count}${c.game==='fence'?'_v3':''}`;
+  const bestKey=c=>c.game==='nb'?`tlarena_best_nb_${c.diff}_${c.count}_${c.beat}`:c.game==='poker'?`tlarena_best_poker_${c.rounds}_${c.memo}`:`tlarena_best_${c.game}_${c.game==='cube'?(c.ctype||'mix'):''}_${c.diff}_${c.count}${c.game==='fence'?'_v3':''}`;
   const getBest=c=>{ try{ return JSON.parse(localStorage.getItem(bestKey(c))); }catch{ return null; } };
   let timers=[]; const clearT=()=>{ timers.forEach(clearInterval); timers=[]; };
   cleanups.push(clearT);
@@ -1476,22 +1600,24 @@ function practiceView(){
       <div class="games">${Object.entries(GAMES).map(([k,g])=>`<button class="gopt ${cfg.game===k?'on':''}" data-g="${k}"><b>${g.name}</b><span>${g.desc}</span></button>`).join('')}</div>
       <div class="settings">${practiceSettings()}</div>
       <div style="margin-top:14px">${rulesHTML(cfg.game,{...cfg,limit:0})}</div>
-      ${b?`<p style="text-align:center;margin:6px 0 0">🏆 這個設定的最佳紀錄：<b style="color:var(--gold)">${cfg.game==='poker'?`${b.hit}/${b.rounds} 局組出最大牌型`:fmt1(b.ms)}</b></p>`:''}
+      ${b?`<p style="text-align:center;margin:6px 0 0">🏆 這個設定的最佳紀錄：<b style="color:var(--gold)">${cfg.game==='nb'?`答對 ${b.ok}/${cfg.count} 題`:cfg.game==='poker'?`${b.hit}/${b.rounds} 局組出最大牌型`:fmt1(b.ms)}</b></p>`:''}
       <button class="btn pri block" id="go">開始練習</button></div>`;
     app.querySelectorAll('[data-g]').forEach(el=>el.onclick=()=>{ const prevG=cfg.game; cfg.game=el.dataset.g;
       if(cfg.game==='fence'&&prevG!=='fence') cfg.count=2; else if(prevG==='fence'&&cfg.game!=='fence') cfg.count=5;
+      if(cfg.game==='nb'&&prevG!=='nb') cfg.count=20; else if(prevG==='nb'&&cfg.game!=='nb') cfg.count=cfg.game==='fence'?2:5;
       cfg.diff=fixDiff(cfg.game,cfg.diff);
       if(QLIMIT_DEFAULT[cfg.game]&&prevG!==cfg.game) cfg.qlimit=qlDef(cfg.game,cfg.diff);
       save(); setup(); });
     app.querySelectorAll('select[data-s]').forEach(el=>el.onchange=()=>{ const v=el.value; cfg[el.dataset.s]=isNaN(+v)?v:+v; if(el.dataset.s==='diff'&&(cfg.game==='fence'||cfg.game==='t24')) cfg.qlimit=qlDef(cfg.game,v); save(); setup(); });
-    $('#go').onclick=()=>{ cfg.seed=Math.floor(Math.random()*1e9); if(cfg.game==='mancala') return mancalaRun(cfg,()=>setup(),timers); cfg.game==='poker'?pokerRun():timedRun(); };
+    $('#go').onclick=()=>{ cfg.seed=Math.floor(Math.random()*1e9); if(cfg.game==='mancala') return mancalaRun(cfg,()=>setup(),timers); cfg.game==='nb'?nbRun():cfg.game==='poker'?pokerRun():timedRun(); };
   }
-  function save(){ try{ localStorage.setItem('tlarena_prac_cfg',JSON.stringify({game:cfg.game,count:cfg.count,diff:cfg.diff,ctype:cfg.ctype,rounds:cfg.rounds,memo:cfg.memo,bot:cfg.bot,mplayers:cfg.mplayers,qlimit:cfg.qlimit})); }catch{} }
+  function save(){ try{ localStorage.setItem('tlarena_prac_cfg',JSON.stringify({game:cfg.game,count:cfg.count,diff:cfg.diff,ctype:cfg.ctype,rounds:cfg.rounds,memo:cfg.memo,bot:cfg.bot,mplayers:cfg.mplayers,qlimit:cfg.qlimit,beat:cfg.beat})); }catch{} }
   function sel2(k,label,opts){ return `<div><label class="f" style="margin-top:0">${label}</label><select data-s="${k}">${opts.map(([v,t])=>`<option value="${v}" ${String(cfg[k])===String(v)?'selected':''}>${t}</option>`).join('')}</select></div>`; }
   function practiceSettings(){
     const sel=sel2;
     if(cfg.game==='mancala'&&cfg.bot==='none') cfg.bot='mid';
     if(cfg.game==='mancala') return sel('mplayers','人數（你＋AI）',[3,4,5,6,7,8,9,10].map(n=>[n,n+' 人']))+sel('bot','AI 強度',[['easy','🤖 新手'],['mid','🤖 高手'],['hard','🤖 大師']]);
+    if(cfg.game==='nb') return sel('count','題數',[10,15,20,30].map(n=>[n,n+' 題']))+sel('diff','要記住幾題',diffOpts('nb'))+sel('beat','節拍（每題幾秒）',[[2,'2 秒'],[3,'3 秒'],[4,'4 秒'],[5,'5 秒']])+botSel();
     if(cfg.game==='poker') return sel('rounds','局數',[[3,'3 局'],[5,'5 局'],[10,'10 局']])+sel('memo','記憶時間',[[10,'10 秒'],[15,'15 秒'],[20,'20 秒']])+botSel();
     return (cfg.game==='cube'?sel('ctype','題型',[['mix','綜合（輪流出）'],['count','數方塊'],['views','三視圖最多／最少'],['paint','塗色方塊']]):'')
       +sel('count','題數',(cfg.game==='fence'?[1,2,3,4,5]:[3,5,8,10]).map(n=>[n,n+' 題']))+sel('diff','難度',diffOpts(cfg.game))+sel('qlimit','每題限時',QLIMIT_OPTS)+botSel();
@@ -1558,6 +1684,34 @@ function practiceView(){
         ${[...Array(cfg.count)].map((_,i)=>{ const q=QGEN[cfg.game](cfg.seed,i,cfg.diff,cfg.ctype||'mix'); return `<details class="qd" data-i="${i}"><summary>第 ${i+1} 題　${q.type==='fence'?'<b>看答案圈</b>':`答案：<b>${q.answer}</b>`}</summary>${reviewHTML(q)}</details>`; }).join('')}</div>`;
       app.querySelectorAll('#reviewAll details.qd').forEach(d=>bindReview(d,QGEN[cfg.game](cfg.seed,+d.dataset.i,cfg.diff,cfg.ctype||'mix')));
       $('#again').onclick=()=>{ cfg.seed=Math.floor(Math.random()*1e9); timedRun(); };
+      $('#back').onclick=()=>setup();
+    }
+  }
+  // 時差計算練習：節拍在這支手機上跑；機器人依強度有固定答對率
+  function nbRun(){
+    const beatMs=cfg.beat*1000, T=nbTotalBeats(cfg), n=nbGap(cfg.diff), ans={};
+    const bot=cfg.bot!=='none'?BOT[cfg.bot]:null, br=seedRng(cfg.seed,999), botOk=[...Array(cfg.count)].map(()=>bot?br()<{新手:.7,高手:.85,大師:.95}[bot.name]:false);
+    let start=0, lastK=-1;
+    const botSoFar=k=>botOk.slice(0,Math.max(0,Math.min(cfg.count,k-n))).filter(Boolean).length;
+    countdown(()=>{ start=Date.now(); loop(); const t=setInterval(loop,80); timers.push(t); });
+    function loop(){ const k=Math.floor((Date.now()-start)/beatMs); if(k>=T) return finish(); if(k!==lastK){ lastK=k; draw(k); } nbBeatBar(start,beatMs,Date.now()); }
+    function draw(k){
+      const sc=nbScore(cfg.seed,cfg,ans,k);
+      app.innerHTML=`<div class="card" style="max-width:520px;margin:0 auto">${nbScreenHTML(cfg.seed,cfg,k,ans,`<div class="statline"><span class="count">答對 <b>${sc.ok}</b>${bot?`<span class="botline" style="margin-left:10px">🤖 ${bot.name} ${botSoFar(k)}</span>`:''}</span><button class="btn small ghost" id="quit">結束練習</button></div>`)}</div>`;
+      $('#quit').onclick=()=>setup();
+      nbBindPad(app,d=>{ if(Math.floor((Date.now()-start)/beatMs)!==k) return; const j=k-n; if(j<0||ans['a'+j]!==undefined) return; ans['a'+j]=d; draw(k); nbBeatBar(start,beatMs,Date.now()); });
+    }
+    function finish(){
+      clearT();
+      const sc=nbScore(cfg.seed,cfg,ans,Infinity), prev=getBest(cfg), isBest=!prev||sc.ok>prev.ok, bt=botOk.filter(Boolean).length;
+      if(isBest) try{ localStorage.setItem(bestKey(cfg),JSON.stringify({ok:sc.ok,at:Date.now()})); }catch{}
+      app.innerHTML=`<div class="card center-card" style="text-align:center"><div class="phase">練習完成${isBest?' · 新紀錄！':''}</div>
+        ${bot?`<div class="done-ring" style="margin:12px 0">${sc.ok>bt?'🏆 你贏了！':sc.ok<bt?'🤖 機器人贏了':'平手'}</div>
+        <div class="vs"><div><span class="muted">你</span><b>${sc.ok} 題</b></div><div class="muted">VS</div><div><span class="muted">🤖 ${bot.name}</span><b>${bt} 題</b></div></div>`:`<div class="done-ring" style="margin:12px 0">${sc.ok}/${cfg.count}</div>`}
+        <p class="muted">答對 ${sc.ok} · 答錯 ${sc.bad} · 漏答 ${sc.miss}${prev&&!isBest?`<br>最佳紀錄 答對 ${prev.ok} 題`:''}</p>
+        <div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri" id="again">再練一次</button><button class="btn" id="back">換設定</button></div></div>
+        <div class="card" style="max-width:640px;margin:14px auto 0"><h3>檢討全部題目</h3>${nbReviewHTML(cfg.seed,cfg,ans)}</div>`;
+      $('#again').onclick=()=>{ cfg.seed=Math.floor(Math.random()*1e9); nbRun(); };
       $('#back').onclick=()=>setup();
     }
   }
@@ -1643,6 +1797,7 @@ function playView(code){
     const t=now();
     let key=room.status+'|'+room.game;
     if(room.status==='playing'&&GAMES[room.game].timed){ key+= t<room.startAt?'|cd':'|q'+(p.qi??p.solved??0)+(p.finishAt?'|done':'')+(isTimeUp()?'|up':''); }
+    if(room.game==='nb'&&room.status==='playing'){ const T=nbTotalBeats(room.settings); key+='|'+room.seed+(t<room.startAt?'|cd':'|b'+Math.min(T,Math.floor((t-room.startAt)/((room.settings.beat||3)*1000)))); }
     if(room.game==='poker'&&room.poker){ const P=room.poker; key+='|'+P.round+'|'+P.phase+(P.phase==='memo'&&t<P.phaseAt?'|w':'')+(P.picks&&P.picks['r'+P.round]&&P.picks['r'+P.round][me]?'|sub':''); }
     if(room.status==='lobby') key+='|'+JSON.stringify(room.settings)+Object.keys(room.players).length;
     if(room.game==='mancala'&&room.mc){ const a=room.mc.assign&&room.mc.assign[me]; key+='|'+(a?room.mc.tables['t'+a.t]:'none')+(room.status==='ended'?Object.values(room.mc.tables).join('#'):''); }
@@ -1672,6 +1827,28 @@ function playView(code){
     };
     redraw();
   }
+  // 時差計算：畫面跟著共同的節拍走（以房間的開始時間計算），點數字立即顯示對錯並寫入
+  let nbLocal={}, nbSeed=null;
+  function drawNb(p){
+    const s=room.settings, me_=me;
+    if(nbSeed!==room.seed){ nbSeed=room.seed; nbLocal={}; }
+    const ans={...(p.nb||{}),...nbLocal};
+    if(room.status==='ended'){
+      const rows=nbRows(room), mine=rows.find(r=>r.id===me_);
+      app.innerHTML=`<div class="card center-card" style="max-width:640px;text-align:center"><div class="phase">比賽結束</div>
+        <div class="done-ring" style="margin:10px 0">第 ${mine?mine.rank:'–'} 名</div><p class="muted">答對 ${mine?mine.ok:0}/${s.count} 題 · 答錯 ${mine?mine.bad:0} · 漏答 ${mine?mine.miss:0}</p></div>
+        <div class="card" style="max-width:640px;margin:0 auto">${nbTable(rows,me_)}</div>
+        <div class="card" style="max-width:640px;margin:14px auto 0"><h3>我的作答</h3>${nbReviewHTML(room.seed,s,ans)}</div>`;
+      return;
+    }
+    const beatMs=(s.beat||3)*1000, T=nbTotalBeats(s), k=Math.floor((now()-room.startAt)/beatMs);
+    const sc=nbScore(room.seed,s,ans,Math.min(k,T));
+    if(k>=T){ app.innerHTML=`<div class="card center-card" style="text-align:center"><div class="phase">作答結束</div><div class="done-ring" style="margin:12px 0">${sc.ok}/${s.count}</div><p class="muted">答對題數　等待老師公布排名…</p></div>`; return; }
+    app.innerHTML=`<div class="card" style="max-width:520px;margin:0 auto">${nbScreenHTML(room.seed,s,k,ans,`<div class="statline"><span class="phase">時差計算</span><span class="count">答對 <b>${sc.ok}</b></span></div>`)}</div>`;
+    nbBindPad(app,d=>{ const k2=Math.floor((now()-room.startAt)/beatMs); if(k2!==k) return; const j=k-nbGap(s.diff); if(j<0||ans['a'+j]!==undefined) return;
+      nbLocal['a'+j]=d; DB.update({[`rooms/${code}/players/${me_}/nb/a${j}`]:d}).catch(()=>{}); drawNb(room.players[me_]||p); });
+    nbBeatBar(room.startAt,beatMs,now());
+  }
   function qStartOf(p){ return Math.max(room.startAt||0, p.lastAt||0); }
   let skipping=-1;
   // 放棄或超時：這題算沒答對，用時補足到「該題限時」
@@ -1700,6 +1877,7 @@ function playView(code){
     if(room.game==='mancala') return drawMc(p);
     const t=now();
     if(room.status==='playing'&&t<room.startAt){ app.innerHTML=`<div class="bigmsg"><p class="muted">${g.name} · 準備</p><div class="n" id="cd"></div></div>`; live(p); return; }
+    if(room.game==='nb') return drawNb(p);
     if(room.status==='ended'){
       const rows=timedRows(room), myIdx=rows.findIndex(r=>r.id===me), mine=rows[myIdx];
       app.innerHTML=`<div class="card center-card" style="max-width:640px;text-align:center">
@@ -1746,6 +1924,7 @@ function playView(code){
     const cd=$('#cd'); if(cd&&room.startAt) cd.textContent=Math.max(1,Math.ceil((room.startAt-t)/1000));
     if(room.game==='poker') return livePoker(p);
     if(room.game==='mancala') return liveMcTimers(room,app);
+    if(room.game==='nb'){ if(room.status==='playing') nbBeatBar(room.startAt,(s.beat||3)*1000,t); return; }
     const tm=$('#tm'); if(tm){ const pen=(p.wrong||0)*PENALTY_MS+(p.skipPen||0); tm.textContent=fmt(t-room.startAt+pen); const pn=$('#pn'); if(pn) pn.textContent=pen?`（含罰 ${Math.round(pen/1000)} 秒）`:''; }
     const ql=$('#ql'); if(ql&&!p.finishAt){ const qi=p.qi??p.solved??0, left=qStartOf(p)+qLimitMs(s)-t;
       ql.textContent=`本題剩 ${fmt(left)}`; ql.classList.toggle('urgent',left<15000);
